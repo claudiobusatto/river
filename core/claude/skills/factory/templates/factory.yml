@@ -1,0 +1,345 @@
+name: Factory
+
+on:
+  schedule:
+    - cron: '0 6 * * *'
+  workflow_dispatch:
+    inputs:
+      command:
+        description: 'Factory command without /factory, for example next, approve <id> or rework <id> <note>'
+        required: false
+        default: next
+        type: string
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+
+concurrency:
+  group: factory-${{ github.repository }}
+  cancel-in-progress: false
+
+env:
+  FACTORY_MERGE: pr
+  FACTORY_STARTED_BY: runner
+
+jobs:
+  factory:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the repo
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Restore factory state
+        shell: bash
+        env:
+          FACTORY_COMMAND: ${{ inputs.command || 'next' }}
+          STATE_BRANCH: factory/state
+        run: |
+          set -euo pipefail
+          FACTORY_COMMAND="$(node <<'NODE'
+          const raw = process.env.FACTORY_COMMAND ?? 'next'
+          const SAFE_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/
+          const text = raw.trim()
+          let ok = false
+          if (text === 'next') ok = true
+          else if (/^approve(?:[ \t]+\S+)*$/.test(text)) {
+            const ids = text.split(/[ \t]+/).slice(1)
+            ok = ids.length > 0 && ids.every((id) => SAFE_ID.test(id))
+          } else if (/^rework\s+\S+\s+/.test(text)) {
+            const m = /^rework\s+(\S+)\s+([\s\S]+)$/.exec(text)
+            if (m && SAFE_ID.test(m[1])) {
+              const note = m[2].trim()
+              ok = note.length > 0 && note.length <= 4000 && !note.includes('\0')
+            }
+          }
+          if (!ok) {
+            console.error('Invalid factory command. Use next, approve <id> [<id>...] or rework <id> <note>.')
+            process.exit(1)
+          }
+          // Print the trimmed command so the shell steps validate and use the same value.
+          process.stdout.write(text)
+          NODE
+          )"
+          # Resolve the configured factory paths (factory.factoryDir and factory.paths in .vscode/settings.json).
+          FACTORY_PATHS_ENV="$(node <<'NODE'
+          const fs = require('node:fs')
+          const readSettings = () => {
+            try {
+              const raw = fs.readFileSync('.vscode/settings.json', 'utf8')
+              const text = raw.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:\\])\/\/.*$/gm, '$1').replace(/,\s*([}\]])/g, '$1')
+              return JSON.parse(text)
+            } catch { return {} }
+          }
+          const cleanPath = (value, allowDot) => {
+            if (typeof value !== 'string') return undefined
+            const raw = value.trim().replace(/\\/g, '/')
+            if (!raw || /[\0-\x1f\x7f]/.test(raw) || /^([/\\]|[A-Za-z]:)/.test(raw)) return undefined
+            let text = raw
+            while (text.startsWith('./')) text = text.slice(2)
+            while (text.length > 1 && text.endsWith('/')) text = text.slice(0, -1)
+            if (text === '' || text === '.') return allowDot ? '.' : undefined
+            const parts = text.split('/')
+            if (parts.some((part) => part === '' || part === '.' || part === '..')) return undefined
+            return parts.join('/')
+          }
+          const factoryPaths = () => {
+            const settings = readSettings()
+            const dir = cleanPath(settings['factory.factoryDir'], true) || 'factory'
+            const under = (name) => (dir === '.' ? name : dir + '/' + name)
+            const defaults = dir === 'factory'
+              ? { backlog: 'factory/backlog.md', jobs: 'factory/jobs', worktrees: '.worktrees' }
+              : { backlog: dir === '.' ? 'backlog.md' : dir + '/backlog.md', jobs: dir === '.' ? 'jobs' : dir + '/jobs', worktrees: '.worktrees' }
+            const overrides = settings['factory.paths'] && typeof settings['factory.paths'] === 'object' && !Array.isArray(settings['factory.paths']) ? settings['factory.paths'] : {}
+            const pick = (key, fallback) => cleanPath(overrides[key], false) || fallback
+            return { backlog: pick('backlog', defaults.backlog), jobs: pick('jobs', defaults.jobs), worktrees: pick('worktrees', defaults.worktrees) }
+          }
+          const p = factoryPaths()
+          const safe = (s) => typeof s === 'string' && /^[A-Za-z0-9._/-]+$/.test(s) && !s.split('/').includes('..')
+          if (!safe(p.backlog) || !safe(p.jobs) || !safe(p.worktrees)) {
+            console.error('factory paths in .vscode/settings.json are not valid repo-relative paths')
+            process.exit(1)
+          }
+          const q = (s) => "'" + s + "'"
+          process.stdout.write('BACKLOG=' + q(p.backlog) + '\nJOBS=' + q(p.jobs) + '\nWORKTREES=' + q(p.worktrees) + '\n')
+          
+          NODE
+          )"
+          eval "$FACTORY_PATHS_ENV"
+          # Fetch the factory branches so job records and job branches can be restored.
+          git fetch --no-tags origin '+refs/heads/factory/*:refs/remotes/origin/factory/*' || true
+          # Bring back only the backlog and job records from factory/state, never source code.
+          if git rev-parse --verify --quiet "refs/remotes/origin/$STATE_BRANCH" >/dev/null; then
+            git restore --source="refs/remotes/origin/$STATE_BRANCH" -- "$BACKLOG" 2>/dev/null || true
+            git restore --source="refs/remotes/origin/$STATE_BRANCH" -- "$JOBS" 2>/dev/null || true
+          fi
+          # For approve and rework, restore the named job branch and its worktree so the skill can run.
+          case "$FACTORY_COMMAND" in
+            approve\ *|rework\ *)
+              ids="$(node -e 'const c=(process.env.FACTORY_COMMAND||"").trim().split(/\s+/); process.stdout.write((c[0]==="approve"?c.slice(1):[c[1]]).join(" "))')"
+              for id in $ids; do
+                if git rev-parse --verify --quiet "refs/remotes/origin/factory/$id" >/dev/null; then
+                  git branch -f "factory/$id" "refs/remotes/origin/factory/$id" >/dev/null
+                  if [ ! -d "$WORKTREES/$id" ]; then
+                    if [ "$WORKTREES" = ".worktrees" ]; then
+                      git worktree add ".worktrees/$id" "factory/$id"
+                    else
+                      git worktree add "$WORKTREES/$id" "factory/$id"
+                    fi
+                  fi
+                fi
+              done
+              ;;
+          esac
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install the Claude Code CLI
+        run: npm install -g @anthropic-ai/claude-code
+
+      - name: Configure git
+        run: |
+          git config user.name "factory-runner"
+          git config user.email "factory-runner@users.noreply.github.com"
+
+      # CI has nobody to answer permission prompts. Adding this workflow is an explicit choice for a trusted repo;
+      # bypassPermissions is used only inside this opt-in workflow and never by the extension's own runs.
+      - name: Run the factory
+        shell: bash
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          FACTORY_COMMAND: ${{ inputs.command || 'next' }}
+        run: |
+          set -euo pipefail
+          FACTORY_COMMAND="$(node <<'NODE'
+          const raw = process.env.FACTORY_COMMAND ?? 'next'
+          const SAFE_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/
+          const text = raw.trim()
+          let ok = false
+          if (text === 'next') ok = true
+          else if (/^approve(?:[ \t]+\S+)*$/.test(text)) {
+            const ids = text.split(/[ \t]+/).slice(1)
+            ok = ids.length > 0 && ids.every((id) => SAFE_ID.test(id))
+          } else if (/^rework\s+\S+\s+/.test(text)) {
+            const m = /^rework\s+(\S+)\s+([\s\S]+)$/.exec(text)
+            if (m && SAFE_ID.test(m[1])) {
+              const note = m[2].trim()
+              ok = note.length > 0 && note.length <= 4000 && !note.includes('\0')
+            }
+          }
+          if (!ok) {
+            console.error('Invalid factory command. Use next, approve <id> [<id>...] or rework <id> <note>.')
+            process.exit(1)
+          }
+          // Print the trimmed command so the shell steps validate and use the same value.
+          process.stdout.write(text)
+          NODE
+          )"
+          claude -p "/factory $FACTORY_COMMAND" --output-format stream-json --verbose --permission-mode bypassPermissions
+
+      - name: Save job records
+        if: always()
+        shell: bash
+        run: |
+          node <<'NODE'
+          const { execFileSync } = require('node:child_process')
+          const fs = require('node:fs')
+          const os = require('node:os')
+          const path = require('node:path')
+          const pathPosix = require('node:path').posix
+          const readSettings = () => {
+            try {
+              const raw = fs.readFileSync('.vscode/settings.json', 'utf8')
+              const text = raw.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:\\])\/\/.*$/gm, '$1').replace(/,\s*([}\]])/g, '$1')
+              return JSON.parse(text)
+            } catch { return {} }
+          }
+          const cleanPath = (value, allowDot) => {
+            if (typeof value !== 'string') return undefined
+            const raw = value.trim().replace(/\\/g, '/')
+            if (!raw || /[\0-\x1f\x7f]/.test(raw) || /^([/\\]|[A-Za-z]:)/.test(raw)) return undefined
+            let text = raw
+            while (text.startsWith('./')) text = text.slice(2)
+            while (text.length > 1 && text.endsWith('/')) text = text.slice(0, -1)
+            if (text === '' || text === '.') return allowDot ? '.' : undefined
+            const parts = text.split('/')
+            if (parts.some((part) => part === '' || part === '.' || part === '..')) return undefined
+            return parts.join('/')
+          }
+          const factoryPaths = () => {
+            const settings = readSettings()
+            const dir = cleanPath(settings['factory.factoryDir'], true) || 'factory'
+            const under = (name) => (dir === '.' ? name : dir + '/' + name)
+            const defaults = dir === 'factory'
+              ? { backlog: 'factory/backlog.md', jobs: 'factory/jobs', worktrees: '.worktrees' }
+              : { backlog: dir === '.' ? 'backlog.md' : dir + '/backlog.md', jobs: dir === '.' ? 'jobs' : dir + '/jobs', worktrees: '.worktrees' }
+            const overrides = settings['factory.paths'] && typeof settings['factory.paths'] === 'object' && !Array.isArray(settings['factory.paths']) ? settings['factory.paths'] : {}
+            const pick = (key, fallback) => cleanPath(overrides[key], false) || fallback
+            return { backlog: pick('backlog', defaults.backlog), jobs: pick('jobs', defaults.jobs), worktrees: pick('worktrees', defaults.worktrees) }
+          }
+          const FACTORY = factoryPaths()
+          const STATE_BRANCH = 'factory/state'
+          const SAFE_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/
+          const SAFE_REF = /^[A-Za-z0-9._/-]+$/
+          const git = (cwd, args) => execFileSync('git', args, { cwd, stdio: ['ignore', 'pipe', 'pipe'] }).toString()
+          const run = (cwd, args) => {
+            try {
+              return git(cwd, args).trim()
+            } catch {
+              return ''
+            }
+          }
+          // Same ref rules as isSafeRef in src/settings.ts: reject refs git would refuse or that read as options.
+          const safeRef = (ref) => {
+            if (typeof ref !== 'string' || !SAFE_REF.test(ref) || ref.startsWith('-')) return false
+            if (ref.startsWith('/') || ref.endsWith('/') || ref.includes('//') || ref.includes('..')) return false
+            if (ref.endsWith('.lock') || ref.includes('.lock/') || ref.includes('@{')) return false
+            return ref.split('/').every((p) => p !== '' && !p.startsWith('.') && !p.endsWith('.'))
+          }
+          const recordBranchFor = (text) => {
+            try {
+              const job = JSON.parse(text)
+              if (job && typeof job === 'object' && !Array.isArray(job)) {
+                if (Number.isInteger(job.prNumber) && job.prNumber > 0 && safeRef(job.branch) && job.branch !== STATE_BRANCH) {
+                  return job.branch
+                }
+              }
+            } catch {}
+            return STATE_BRANCH
+          }
+          const copyDir = (from, to) => {
+            fs.mkdirSync(to, { recursive: true })
+            for (const entry of fs.readdirSync(from, { withFileTypes: true })) {
+              const src = path.join(from, entry.name)
+              const dst = path.join(to, entry.name)
+              if (entry.isDirectory()) copyDir(src, dst)
+              else if (entry.isFile()) {
+                fs.mkdirSync(path.dirname(dst), { recursive: true })
+                fs.copyFileSync(src, dst)
+              }
+            }
+          }
+          const commitAndPush = (worktree, branch, message, paths) => {
+            const existing = paths.filter((p) => fs.existsSync(path.join(worktree, p)))
+            if (existing.length === 0) return
+            if (!run(worktree, ['status', '--porcelain', '--', ...existing])) return
+            git(worktree, ['add', '--', ...existing])
+            if (!run(worktree, ['diff', '--cached', '--name-only', '--', ...existing])) return
+            git(worktree, ['commit', '-m', message + '\n\nAssisted-by: orchestrator (unknown)', '--', ...existing])
+            git(worktree, ['push', 'origin', 'HEAD:refs/heads/' + branch])
+            git(worktree, ['update-ref', 'refs/remotes/origin/' + branch, 'HEAD'])
+          }
+          const tempWorktree = (branch) => {
+            const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'factory-record-'))
+            fs.rmdirSync(dir)
+            const ref = run('.', ['rev-parse', '--verify', '--quiet', 'refs/remotes/origin/' + branch])
+            if (ref) git('.', ['worktree', 'add', '--detach', dir, 'refs/remotes/origin/' + branch])
+            else git('.', ['worktree', 'add', '--detach', dir, 'HEAD'])
+            return dir
+          }
+          const removeWorktree = (dir) => {
+            try {
+              fs.rmSync(dir, { recursive: true, force: true })
+              git('.', ['worktree', 'prune'])
+            } catch {}
+          }
+          const escapeRe = (s) => s.split('').map((c) => '.+*?^$()[]{}|\\'.includes(c) ? '\\' + c : c).join('')
+          const jobsSlash = FACTORY.jobs.endsWith('/') ? FACTORY.jobs : FACTORY.jobs + '/'
+          const backlogSlash = escapeRe(FACTORY.backlog)
+          const status = run('.', ['status', '--porcelain', '--untracked-files=all', '--', FACTORY.jobs, FACTORY.backlog])
+          const ids = new Set()
+          for (const line of status.split('\n')) {
+            const m = new RegExp('^\\s*\\S+\\s+' + escapeRe(jobsSlash) + '([^/]+)/').exec(line)
+            if (m && SAFE_ID.test(m[1])) ids.add(m[1])
+          }
+          const backlogChanged = status.split('\n').some((l) => new RegExp('\\s' + backlogSlash + '$').test(l))
+          const ordered = [...ids].sort()
+          for (const id of ordered) {
+            const dir = pathPosix.join(FACTORY.jobs, id)
+            if (!fs.existsSync(dir)) continue
+            let text = ''
+            try {
+              text = fs.readFileSync(path.join(dir, 'job.json'), 'utf8')
+            } catch {}
+            const target = recordBranchFor(text)
+            const worktree = tempWorktree(target)
+            try {
+              const dstDir = path.join(worktree, dir)
+              fs.rmSync(dstDir, { recursive: true, force: true })
+              copyDir(dir, dstDir)
+              const paths = target === STATE_BRANCH ? [dir, FACTORY.backlog] : [dir]
+              if (target === STATE_BRANCH && fs.existsSync(FACTORY.backlog)) {
+                const dstBacklog = path.join(worktree, FACTORY.backlog)
+                fs.mkdirSync(path.dirname(dstBacklog), { recursive: true })
+                fs.copyFileSync(FACTORY.backlog, dstBacklog)
+              }
+              commitAndPush(worktree, target, 'chore(factory): record ' + id, paths)
+            } finally {
+              removeWorktree(worktree)
+            }
+            // Push each changed or created job branch so a later dispatched approve or rework can restore it.
+            if (run('.', ['rev-parse', '--verify', '--quiet', 'refs/heads/factory/' + id])) {
+              if (!run('.', ['ls-remote', '--heads', 'origin', 'factory/' + id])) {
+                git('.', ['push', 'origin', 'refs/heads/factory/' + id + ':refs/heads/factory/' + id])
+              }
+            }
+          }
+          if (ordered.length === 0 && backlogChanged && fs.existsSync(FACTORY.backlog)) {
+            const worktree = tempWorktree(STATE_BRANCH)
+            try {
+              const dst = path.join(worktree, FACTORY.backlog)
+              fs.mkdirSync(path.dirname(dst), { recursive: true })
+              fs.copyFileSync(FACTORY.backlog, dst)
+              commitAndPush(worktree, STATE_BRANCH, 'chore(factory): state', [FACTORY.backlog])
+            } finally {
+              removeWorktree(worktree)
+            }
+          }
+          NODE

@@ -1,0 +1,14 @@
+{
+  "name": "river",
+  "version": "0.2.0",
+  "description": "The shared software factory: its foundations, agents, skill and practices, installed into each repo and updated from one place.",
+  "license": "PolyForm-Noncommercial-1.0.0",
+  "type": "module",
+  "private": true,
+  "bin": { "river": "bin/river.mjs" },
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "import-engine": "node scripts/import-engine.mjs"
+  }
+}
