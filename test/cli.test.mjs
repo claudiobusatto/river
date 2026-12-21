@@ -7,6 +7,7 @@ import { after, before, describe, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { checkStages } from '../lib/doctor.mjs'
 import { candidates } from '../lib/promote.mjs'
+import { publicUrl } from '../lib/source.mjs'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const BIN = join(ROOT, 'bin/river.mjs')
@@ -120,12 +121,12 @@ describe('init', () => {
     assert.equal(cli('init', repo, '--source', core).code, 0)
     assert.equal(
       read(repo, '.gitignore'),
-      'node_modules\n.worktrees/\n\n# Factory: job worktrees, session lock, external agent logs (river)\n' +
-        '.river/factory/.lock\n.river/factory/jobs/*/logs/\n',
+      'node_modules\n.worktrees/\n\n# Factory: job worktrees, session lock, external agent logs, local settings (river)\n' +
+        '.river/factory/.lock\n.river/factory/jobs/*/logs/\n.river/local.json\n',
     )
     const fresh = makeRepo()
     assert.equal(cli('init', fresh, '--source', core).code, 0)
-    assert.match(read(fresh, '.gitignore'), /^# Factory: .*\n\.worktrees\/\n\.river\/factory\/\.lock\n\.river\/factory\/jobs\/\*\/logs\/\n$/)
+    assert.match(read(fresh, '.gitignore'), /^# Factory: .*\n\.worktrees\/\n\.river\/factory\/\.lock\n\.river\/factory\/jobs\/\*\/logs\/\n\.river\/local\.json\n$/)
   })
 
   test('keeps an existing constitution and other vscode settings', () => {
@@ -235,13 +236,36 @@ describe('sync and update', () => {
     const core = makeCore()
     const repo = makeRepo()
     cli('init', repo, '--source', core)
-    const lock = read(repo, '.river/lock.json')
-    write(join(repo, '.river/lock.json'), lock.replace(JSON.stringify(core), JSON.stringify('/gone/river')))
+    write(join(repo, '.river/local.json'), JSON.stringify({ source: '/gone/river' }))
     assert.match(cli('sync', repo).out, /is not a river checkout/)
     const r = cli('sync', repo, '--source', core)
     assert.equal(r.code, 0, r.out)
-    assert.equal(JSON.parse(read(repo, '.river/lock.json')).source, core)
+    assert.equal(JSON.parse(read(repo, '.river/local.json')).source, core)
     assert.equal(cli('doctor', repo).code, 0)
+  })
+
+  test('the lock never records a local path or credentials; .river/local.json does, and git ignores it', () => {
+    const core = makeCore()
+    git(core, 'remote', 'add', 'origin', 'git@github.com:someone/river.git')
+    const repo = makeRepo()
+    assert.equal(cli('init', repo, '--source', core).code, 0)
+    const url = 'https://github.com/someone/river.git'
+    assert.equal(JSON.parse(read(repo, '.river/lock.json')).source, url)
+    assert.deepEqual(JSON.parse(read(repo, '.river/local.json')), { source: core })
+    git(repo, 'add', '-A')
+    assert.ok(!git(repo, 'ls-files').includes('local.json'))
+    assert.throws(() => git(repo, 'grep', '--cached', '-F', core), 'no committed file holds the path')
+
+    // A lock written by an older river: the path moves out on the next sync.
+    const lock = JSON.parse(read(repo, '.river/lock.json'))
+    write(join(repo, '.river/lock.json'), JSON.stringify({ ...lock, source: core }))
+    rmSync(join(repo, '.river/local.json'))
+    assert.equal(cli('sync', repo).code, 0)
+    assert.equal(JSON.parse(read(repo, '.river/lock.json')).source, url)
+    assert.deepEqual(JSON.parse(read(repo, '.river/local.json')), { source: core })
+
+    assert.equal(publicUrl('https://user:token@example.com/river.git'), 'https://example.com/river.git')
+    assert.equal(publicUrl('file:///home/me/river'), undefined)
   })
 
   test('--dry-run writes nothing', () => {

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.0
+
+Run `river update` in each repo.
+
+- The engine's TypeScript source, build and tests live in `engine/`.
+- The lock records river's URL, never a path on your machine. A local checkout goes in `.river/local.json`, which git
+  ignores; an older lock is cleaned on the next `sync` or `update`.
+
 ## 0.2.0
 
 First public version.

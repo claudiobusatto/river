@@ -6,8 +6,9 @@ import { isatty } from 'node:tty'
 import { fileURLToPath } from 'node:url'
 import { doctor } from '../lib/doctor.mjs'
 import { candidates, promote } from '../lib/promote.mjs'
-import { checkout, latestTag, resolveRef, sourceDir } from '../lib/source.mjs'
-import { applySync, ensureGitignore, FACTORY_DIR, LOCK, planSync, pointLayout, readLock, scaffold, writeLock } from '../lib/sync.mjs'
+import { checkout, isLocal, latestTag, publicSource, resolveRef, sourceDir } from '../lib/source.mjs'
+import { applySync, ensureGitignore, FACTORY_DIR, LOCAL, LOCK, planSync, pointLayout, readLock, scaffold, writeLocal, writeLock } from '../lib/sync.mjs'
+import { readJson } from '../lib/util.mjs'
 
 const SELF = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 
@@ -25,7 +26,7 @@ const USAGE = `river <command> [repo] [options]
 
   ref: latest (default) | vX.Y.Z | any git ref | worktree (the source checkout as it is, for development)
   repo defaults to the current folder. --source <path|url> on sync, update, status, doctor and promote points the repo
-  at another river checkout (sync and update record it in the lock).`
+  at another river. sync and update remember it: a URL in the lock, a path in .river/local.json, which git ignores.`
 
 function parse(argv) {
   const [command, ...rest] = argv
@@ -64,10 +65,15 @@ function install(repo, { source, ref, harnesses, adopt, dryRun, previous, first 
       return 1
     }
     for (const a of result.adopted) console.log(`  backed up ${a}`)
+    // .gitignore first, so the local path is never seen by git, even for a moment.
+    const ignored = ensureGitignore(repo)
+    const local = isLocal(source)
+    writeLocal(repo, local ? (existsSync(source) ? resolve(source) : source) : undefined)
+    const url = publicSource(source) ?? (previous?.source && !isLocal(previous.source) ? previous.source : null)
     writeLock(repo, {
       schema: 1,
       name: previous?.name ?? basename(repo),
-      source: existsSync(source) ? resolve(source) : source,
+      source: url,
       ref: resolved.ref,
       version: resolved.version,
       commit: resolved.commit ?? null,
@@ -76,12 +82,13 @@ function install(repo, { source, ref, harnesses, adopt, dryRun, previous, first 
       promoted: previous?.promoted ?? [],
     })
     console.log(`  wrote ${LOCK}`)
+    if (local) console.log(`  wrote ${LOCAL} (this machine only, ignored by git)`)
+    if (ignored.length > 0) console.log(`  added to .gitignore: ${ignored.join(', ')}`)
+    if (!url) console.log(`  note: your river checkout has no origin URL, so other people must pass --source to river sync`)
     if (first) {
       for (const f of scaffold(co.dir, repo)) console.log(`  created ${f}`)
       const note = pointLayout(repo)
       if (note) console.log(`  ${note}`)
-      const ignored = ensureGitignore(repo)
-      if (ignored.length > 0) console.log(`  added to .gitignore: ${ignored.join(', ')}`)
       if (!existsSync(resolve(repo, FACTORY_DIR, 'factory.yaml'))) console.log('\nNext: run /factory onboard in the repo to write .river/factory/factory.yaml.')
     }
     return 0
@@ -93,12 +100,12 @@ function install(repo, { source, ref, harnesses, adopt, dryRun, previous, first 
 // The ref that reproduces a lock: its tag or the worktree as named, any other ref by its recorded commit.
 const lockedRef = lock => (/^v\d+\.\d+\.\d+$/.test(lock.ref) || lock.ref === 'worktree' ? lock.ref : (lock.commit ?? lock.ref))
 
-// The repo's lock. --source replaces the recorded source (a moved checkout, or a git URL); sync and update save it.
+// The repo's lock, and where river is for this machine: --source, else .river/local.json, else the lock's URL.
 function needLock(repo, opts = {}) {
   const lock = readLock(repo)
   if (!lock) throw new Error(`${repo} has no ${LOCK}: run river init first`)
-  if (opts.source === undefined) return lock
-  return { ...lock, source: existsSync(opts.source) ? resolve(opts.source) : opts.source }
+  const local = readJson(resolve(repo, LOCAL))?.source
+  return { lock, source: opts.source ?? local ?? lock.source }
 }
 
 // Shows what --pr is about to publish and asks a person. There is no flag to skip it, and no terminal means no.
@@ -124,21 +131,21 @@ function main(argv) {
       return install(repo, { ...common, source: opts.source ?? SELF, ref: opts.ref ?? 'latest', harnesses, first: true })
     }
     case 'sync': {
-      const lock = needLock(repo, opts)
+      const { lock, source } = needLock(repo, opts)
       const ref = lockedRef(lock)
-      return install(repo, { ...common, source: lock.source, ref, harnesses: lock.harnesses, previous: lock })
+      return install(repo, { ...common, source, ref, harnesses: lock.harnesses, previous: lock })
     }
     case 'update': {
-      const lock = needLock(repo, opts)
-      return install(repo, { ...common, source: lock.source, ref: opts.ref ?? 'latest', harnesses: lock.harnesses, previous: lock })
+      const { lock, source } = needLock(repo, opts)
+      return install(repo, { ...common, source, ref: opts.ref ?? 'latest', harnesses: lock.harnesses, previous: lock })
     }
     case 'status': {
-      const lock = needLock(repo, opts)
+      const { lock, source } = needLock(repo, opts)
       console.log(`version   ${lock.version}${lock.commit ? ` (${lock.commit.slice(0, 7)})` : ''}`)
-      console.log(`source    ${lock.source}`)
+      console.log(`source    ${source}`)
       console.log(`harnesses ${lock.harnesses.join(', ')}`)
       try {
-        const latest = latestTag(sourceDir(lock.source, { fetch: true }))
+        const latest = latestTag(sourceDir(source, { fetch: true }))
         console.log(`latest    ${latest ?? 'no tags'}${latest && latest !== lock.version ? '  <- river update' : ''}`)
       } catch (e) {
         console.log(`latest    unknown (${e.message})`)
@@ -150,10 +157,10 @@ function main(argv) {
       return 0
     }
     case 'doctor': {
-      const lock = needLock(repo, opts)
+      const { lock, source } = needLock(repo, opts)
       let co
       try {
-        const dir = sourceDir(lock.source, { fetch: false })
+        const dir = sourceDir(source, { fetch: false })
         co = checkout(dir, resolveRef(dir, lockedRef(lock)))
       } catch {
         co = undefined
@@ -169,16 +176,16 @@ function main(argv) {
       }
     }
     case 'promote': {
-      const lock = needLock(repo, opts)
-      if (!existsSync(lock.source)) throw new Error('promote needs a local river checkout as the source')
-      const result = promote(repo, lock.source, lock, { pr: !!opts.pr, dryRun: common.dryRun, confirm: confirmPublish })
+      const { lock, source } = needLock(repo, opts)
+      if (!source || !existsSync(source)) throw new Error('promote needs a river checkout on this machine: clone river and pass --source <path>')
+      const result = promote(repo, resolve(source), lock, { pr: !!opts.pr, dryRun: common.dryRun, confirm: confirmPublish })
       if (result.items.length === 0) {
         console.log('nothing to promote: no new lines with "factory:" in .river/factory/learnings.md')
         return 0
       }
       for (const c of result.items) console.log(`  ${c.job} [${c.category}] ${c.lesson}`)
       if (result.dryRun) {
-        console.log(`would write ${result.written} in ${lock.source}`)
+        console.log(`would write ${result.written} in ${source}`)
         return 0
       }
       if (result.declined) {
@@ -186,7 +193,7 @@ function main(argv) {
         return 1
       }
       writeLock(repo, { ...lock, promoted: [...lock.promoted, ...result.items.map(c => c.hash)] })
-      console.log(`wrote ${result.written} on branch ${result.branch} of ${lock.source}`)
+      console.log(`wrote ${result.written} on branch ${result.branch} of ${source}`)
       return 0
     }
     default:

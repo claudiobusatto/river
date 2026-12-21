@@ -1,4 +1,4 @@
-// GENERATED from scripts/factory-cli.ts by `npm run build`. Do not edit.
+// Generated from engine/scripts/factory-cli.ts by `npm run build` in engine/. Do not edit.
 //
 // Includes yaml 2.9.1 (https://eemeli.org/yaml), under this licence:
 //

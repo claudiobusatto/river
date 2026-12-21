@@ -11,6 +11,7 @@ uses the factory installs a version of it, extends it with its own practices, an
 
 ```
 river/
+  engine/          TypeScript source of factory.cjs and sandbox.cjs, with its own build and tests
   core/claude/     agents/, skills/factory/ (SKILL.md, scripts/factory.cjs, sandbox.cjs, schema, template)
   core/opencode/   the same for OpenCode, plus commands/factory.md
   templates/       first-time files of a repo: constitution.md, learnings.md, backlog.md
@@ -24,7 +25,8 @@ In a repo:
 .river/factory/                  the repo's own factory: constitution, factory.yaml, learnings, backlog, jobs
 .river/overrides/agents/*.md     the repo's extensions of core agents (all harnesses)
 .river/overrides/claude/agents/  ... for one harness only (also opencode/)
-.river/lock.json    which river version is installed, and the hash of every managed file
+.river/lock.json    which river version is installed, its URL, and the hash of every managed file
+.river/local.json   where your own river clone is; only for this machine, ignored by git
 .claude/agents, .claude/skills/factory, .opencode/...   generated: never edit them, they are in the lock
 .vscode/settings.json            "factory.factoryDir": ".river/factory", so the engine and the extension find it
 ```
@@ -72,7 +74,7 @@ For a repo with no factory yet. The repo should be a git repo with a `main` bran
    It writes `.claude/` and `.opencode/` (agents and the `/factory` skill), `.river/lock.json`, the
    boilerplate `.river/factory/{constitution,learnings,backlog}.md`, `"factory.factoryDir": ".river/factory"` in
    `.vscode/settings.json`, and the factory lines in `.gitignore` (`.worktrees/`, `.river/factory/.lock`,
-   `.river/factory/jobs/*/logs/`). Nothing that exists is overwritten. Pass `--harness claude` for Claude Code only.
+   `.river/factory/jobs/*/logs/`, `.river/local.json`). Nothing that exists is overwritten. Pass `--harness claude` for Claude Code only.
    If `.vscode/settings.json` has comments, `init` cannot edit it: add the key by hand.
 2. **Onboard.** Open Claude Code (or OpenCode) in the repo and run `/factory onboard`. It proposes
    `.river/factory/factory.yaml` (checks, preview, merge mode) and writes it after your yes.
@@ -142,14 +144,21 @@ The `/factory` skill runs two scripts in every repo river installs into, so they
 - `factory.cjs` reads the settings, freezes each job's plan and chooses the next stage (F4, F5).
 - `sandbox.cjs` runs a job's commands in a Docker container when a repo asks for container isolation.
 
-They are generated bundles: do not edit them. Their TypeScript source is in a separate project that is not published
-yet, and moves here later (see [docs/roadmap.md](docs/roadmap.md)). Until then maintainers refresh them with
-`node scripts/import-engine.mjs <path/to/engine-source>`.
+Both are built from `engine/` and committed, so installing river needs no build. Never edit them by hand: change
+`engine/`, then build and commit the result. Only this step needs npm packages, and [Bun](https://bun.sh) for its tests.
+
+```sh
+cd engine
+npm ci
+npm run build       # writes core/*/skills/factory/scripts/*.cjs
+npm run typecheck
+npm test            # bun test; also fails when a committed script is stale
+```
 
 ## Tests
 
 ```sh
-npm test     # node --test: init, overrides, sync/update/adopt, foundations, promote, against temp git repos
+npm test     # in the root: the river CLI, against temp git repos. The engine has its own tests, above
 ```
 
 ## Licence
