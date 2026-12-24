@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { dropIndex, moveItem, moveItemTo, moveLocked, parseBacklog, queueLocked } from '../src/backlog'
+import { dropIndex, moveItem, moveItemTo, moveLocked, moveToRefined, nextItem, parseBacklog, queueLocked } from '../src/backlog'
 
 // Queued items with details, a checked item and prose between them.
 const MIXED = `# Backlog
@@ -143,5 +143,44 @@ describe('moveLocked', () => {
       if (i > 0) expect(moveLocked(i, i - 1, true)).toBe(queueLocked(i, 'up', true))
       expect(moveLocked(i, i + 1, true)).toBe(queueLocked(i, 'down', true))
     }
+  })
+})
+
+describe('moveToRefined', () => {
+  const TEXT = '# Backlog\n\n- [ ] R1\n- [x] Done → 002-d\n\n## Ideas\n\n- [ ] I1\n  - typed\n- [ ] I2\n'
+  const at = (text: string, title: string) => {
+    const item = parseBacklog(text).find(i => i.text === title && !i.done)!
+    return { line: item.line, text: item.text }
+  }
+
+  test('moves the idea and its details, unchanged, after the last Refined item', () => {
+    expect(moveToRefined(TEXT, at(TEXT, 'I1'))).toBe(
+      '# Backlog\n\n- [ ] R1\n- [x] Done → 002-d\n- [ ] I1\n  - typed\n\n## Ideas\n\n- [ ] I2\n',
+    )
+  })
+
+  test('with no Refined item it goes right above the heading and becomes the next item', () => {
+    const only = '# Backlog\n\n## Ideas\n\n- [ ] I1\n  - typed\n'
+    const out = moveToRefined(only, at(only, 'I1'))
+    expect(out).toBe('# Backlog\n\n- [ ] I1\n  - typed\n\n## Ideas\n\n')
+    expect(nextItem(parseBacklog(out))?.text).toBe('I1')
+  })
+
+  test('works when the Ideas section comes first or the last line has no newline', () => {
+    const first = '## Ideas\n\n- [ ] I1\n- [ ] I2\n\n## Later\n\n- [ ] R1\n  - r1 detail'
+    expect(moveToRefined(first, at(first, 'I1'))).toBe(
+      '## Ideas\n\n- [ ] I2\n\n## Later\n\n- [ ] R1\n  - r1 detail\n- [ ] I1\n',
+    )
+  })
+
+  test('keeps CRLF line endings', () => {
+    const crlf = TEXT.replace(/\n/g, '\r\n')
+    expect(moveToRefined(crlf, at(crlf, 'I1'))).toBe(moveToRefined(TEXT, at(TEXT, 'I1')).replace(/\n/g, '\r\n'))
+  })
+
+  test('refuses a Refined, checked or changed item', () => {
+    expect(() => moveToRefined(TEXT, at(TEXT, 'R1'))).toThrow(/backlog changed/)
+    expect(() => moveToRefined(TEXT, { line: 3, text: 'Done' })).toThrow(/backlog changed/)
+    expect(() => moveToRefined(TEXT, { line: 7, text: 'other' })).toThrow(/backlog changed/)
   })
 })

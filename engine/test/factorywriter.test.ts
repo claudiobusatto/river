@@ -4,13 +4,15 @@ import { afterAll, describe, expect, test } from 'bun:test'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { parseFactory, readFactorySources, type FactorySources } from '../src/factoryfile'
+import { factoryDetails, parseFactory, readFactorySources, type FactorySources } from '../src/factoryfile'
 import {
   saveFiles,
   writeFactoryAutopilot,
   writeFactoryForm,
   writeFactoryRoleModel,
+  writeFactorySettings,
   type FactoryWrite,
+  type WorkerChange,
 } from '../src/factorywriter'
 
 const dirs: string[] = []
@@ -302,5 +304,96 @@ describe('saveFiles', () => {
     expect(readFileSync(join(outside, 'x.md'), 'utf8')).toBe('theirs')
     expect(saveFiles(dir, [{ file: YAML, text: 'new' }], true)).toContain('(EEXIST)')
     expect(readFileSync(join(dir, YAML), 'utf8')).toBe('old')
+  })
+})
+
+describe('writeFactorySettings', () => {
+  const BASE = '# mine\nversion: 1\nname: shop\nmaxParallel: 2 # two\n'
+  const save = (text: string, value: Parameters<typeof writeFactorySettings>[1], workers: Record<string, string> = {}) =>
+    writeFactorySettings(sources(text, workers), value)
+
+  test('maxParallel is set, replaced and removed, with the rest of the file kept', () => {
+    expect(files(save(BASE, { maxParallel: 3 }))).toEqual({ [YAML]: BASE.replace('maxParallel: 2', 'maxParallel: 3') })
+    expect(files(save(BASE, { maxParallel: null }))).toEqual({ [YAML]: '# mine\nversion: 1\nname: shop\n' })
+    expect(files(save('version: 1\nname: a\n', { maxParallel: 1 }))).toEqual({ [YAML]: 'version: 1\nname: a\nmaxParallel: 1\n' })
+    expect(files(save(BASE, { maxParallel: 2 }))).toEqual({})
+    for (const bad of [0, 5, 1.5]) expect(save(BASE, { maxParallel: bad })).toEqual({ error: 'maxParallel must be an integer from 1 to 4' })
+  })
+
+  test('a model and a command make a worker file, and the command survives quotes', () => {
+    const command = `sh -c "codex exec - < {promptFile}" # it's: fine \\n`
+    const out = files(save(BASE, { workers: { builder: { model: 'opus', command, timeoutMin: 45 } } }))
+    expect(Object.keys(out)).toEqual([worker('builder')])
+    const { factory } = parseFactory(sources(BASE, { builder: out[worker('builder')] }))
+    expect(factory!.workers.builder).toEqual({ kind: 'builder', model: 'opus', command, timeoutMin: 45 })
+  })
+
+  test('changing or removing a command keeps the model, the comments and the prompt', () => {
+    const text = '---\nmodel: opus # best\ncommand: old run\ntimeoutMin: 10\n---\nBuild it well.\n'
+    const at = { builder: text }
+    expect(files(save(BASE, { workers: { builder: { command: 'new run' } } }, at))[worker('builder')]).toBe(
+      text.replace('old run', '"new run"'),
+    )
+    expect(files(save(BASE, { workers: { builder: { timeoutMin: 20 } } }, at))[worker('builder')]).toBe(text.replace('10', '20'))
+    expect(files(save(BASE, { workers: { builder: { command: '' } } }, at))[worker('builder')]).toBe(
+      '---\nmodel: opus # best\n---\nBuild it well.\n',
+    )
+  })
+
+  test('works with a default model, a CRLF file and a file that is all prompt', () => {
+    const withDefault = `${BASE}defaults:\n  model: haiku\n`
+    expect(files(save(withDefault, { workers: { estimator: { command: 'x' } } }))).toEqual({
+      [worker('estimator')]: '---\ncommand: "x"\n---\n',
+    })
+    expect(files(save(BASE, { workers: { builder: { command: 'x' } } }, { builder: 'Build.\r\n' }))).toEqual({
+      [worker('builder')]: '---\r\ncommand: "x"\r\n---\r\nBuild.\r\n',
+    })
+  })
+
+  test('refuses a command for the approver, an unknown worker, a bad model and a bad time limit', () => {
+    const bad: Record<string, WorkerChange>[] = [
+      { approver: { command: 'x' } },
+      { nobody: { model: 'opus' } },
+      { '../x': { model: 'opus' } },
+      { builder: { model: 'gpt' } },
+      { builder: { timeoutMin: 5 } },
+      { builder: { command: 'x', timeoutMin: 500 } },
+    ]
+    for (const workers of bad) expect(save(BASE, { workers })).toHaveProperty('error')
+  })
+})
+
+describe('writeFactorySettings: harness', () => {
+  const set = (text: string, harness: 'claude' | 'opencode' | null) => files(writeFactorySettings(sources(text), { harness }))[YAML]
+  const BASE = 'version: 1\nname: shop\n'
+
+  test('adds, changes and removes defaults.harness, with everything else kept', () => {
+    const added = `${BASE}defaults:\n  harness: claude\n`
+    expect(set(BASE, 'claude')).toBe(added)
+    expect(set(added, 'opencode')).toBe(added.replace('claude', 'opencode'))
+    expect(set(`${added}# end\nmerge: pr\n`, null)).toBe(`${BASE}# end\nmerge: pr\n`)
+  })
+
+  test('keeps a default model and its comment', () => {
+    const model = 'version: 1\nname: shop\ndefaults: # all\n    model: opus # best\nmerge: pr\n'
+    const both = set(model, 'opencode')
+    expect(both).toBe(model.replace('    model', '    harness: opencode\n    model'))
+    expect(set(both, null)).toBe(model)
+  })
+
+  test('works with inline maps, JSON-style files and CRLF', () => {
+    const inline = `${BASE}defaults: { model: opus }\nmerge: pr\n`
+    const both = set(inline, 'claude')
+    expect(both).toContain('defaults: { harness: claude, model: opus }\nmerge: pr\n')
+    expect(set(both, null)).toBe(inline)
+    const json = set('{"version": 1, "name": "shop"}', 'claude')
+    expect(factoryDetails(sources(json)).settings.harness).toBe('claude')
+    expect(set(json, null)).not.toContain('defaults')
+    expect(set(BASE.replace(/\n/g, '\r\n'), 'claude')).toBe('version: 1\r\nname: shop\r\ndefaults:\r\n  harness: claude\r\n')
+  })
+
+  test('writes nothing when it is the same and refuses another name', () => {
+    expect(writeFactorySettings(sources(BASE), { harness: null })).toEqual({ files: [] })
+    expect(writeFactorySettings(sources(BASE), { harness: 'codex' as 'claude' })).toHaveProperty('error')
   })
 })

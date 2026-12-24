@@ -80,6 +80,11 @@ export function defaultPaths(dir: string = DEFAULT_DIR): FactoryPaths {
 
 export const DEFAULT_PATHS: FactoryPaths = defaultPaths()
 
+// Where the intakes live. It follows the factory folder and has no override of its own.
+export function intakesDir(paths: FactoryPaths): string {
+  return paths.dir === '.' ? 'intakes' : `${paths.dir}/intakes`
+}
+
 const ABSOLUTE = /^([/\\]|[A-Za-z]:)/
 
 // A repo-relative path with `/` separators, or undefined when it is not one. `allowDot` lets the factory folder itself

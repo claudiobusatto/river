@@ -122,6 +122,22 @@ Run `cargo clippy` before you write build.md, and keep `src/domain/` free of fra
 - Stages, their prompts, reviewers, checks and models are set in `.river/factory/factory.yaml`, as before.
   `doctor` checks that the stages keep F1–F3.
 
+## Intakes
+
+An intake looks for work and adds it to the backlog. It is a file in the repo, `.river/factory/intakes/<name>/intake.md`:
+
+```markdown
+---
+schedule: 0 10 * * *   # five-field cron, local time
+to: ideas              # ideas (default): a person picks | ready: joins the queue
+model: opus            # Claude Code only
+maxItems: 5
+---
+Review the codebase. Find bugs, risky code and worthwhile improvements.
+```
+
+`/factory intake <name>` runs it now. River has no scheduler: factory-app starts it at its time.
+
 ## How improvements flow
 
 1. **Down**: change core/ here, add a CHANGELOG entry, bump `package.json`, commit, tag `vX.Y.Z`. Each repo runs

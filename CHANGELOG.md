@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.4.0
+
+Run `river update` in each repo.
+
+- Intakes: sources that add backlog items. `factory/intakes/<name>/intake.md` holds a schedule, a model, a limit, where
+  the items go (`ideas` or `ready`) and a prompt. `/factory intake <name>` runs one. A client such as factory-app starts
+  it on its schedule.
+- An idea can join the queue without a refine interview: a person moves it out of `## Ideas` as it is. The engine has
+  `moveToRefined` for this, and the `/factory` skill says so.
+- The engine's settings writer can also change `maxParallel`, `defaults.harness` and a worker's `command` and `timeoutMin`
+  (`writeFactorySettings`), for clients with a settings page.
+
 ## 0.3.0
 
 Run `river update` in each repo.

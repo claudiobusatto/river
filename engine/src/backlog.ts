@@ -2,7 +2,7 @@
 // An item is a line "- [ ] text" or "- [x] text → <job-id>". Indented lines under it are its details.
 //
 // Sections. An item under a `## Ideas` heading (up to the next markdown heading or the end of the file) is an idea:
-// it waits for a refine interview and never runs. Every other item is Refined, and the unchecked Refined items are
+// it never runs until a person promotes it or a refine interview moves it out. Every other item is Refined, and the unchecked Refined items are
 // the queue `/factory next` takes from. A backlog with no `## Ideas` heading is all Refined, so it runs as it did
 // before ideas existed. The extension never writes a `## Refined` heading, only `## Ideas`, at the end of the file.
 
@@ -69,7 +69,7 @@ export function refinedItems(items: BacklogItem[]): BacklogItem[] {
   return items.filter((i) => !i.done && !i.idea)
 }
 
-// Unchecked items in the `## Ideas` section, in file order. They wait for a refine interview and never run.
+// Unchecked items in the `## Ideas` section, in file order. They never run until they move to Refined.
 export function ideaItems(items: BacklogItem[]): BacklogItem[] {
   return items.filter((i) => !i.done && i.idea)
 }
@@ -271,7 +271,7 @@ function addToIdeas(text: string, block: string[]): string {
 }
 
 // Returns the backlog text with a new idea at the end of the `## Ideas` section, which is created at the end of the
-// file when missing. An idea never runs until a refine interview moves it to Refined.
+// file when missing. An idea never runs until a person promotes it or a refine interview moves it to Refined.
 export function appendIdea(text: string, idea: string, details: string[] = []): string {
   return addToIdeas(text, itemBlock(idea, details))
 }
@@ -285,6 +285,22 @@ export function moveToIdeas(text: string, ref: ItemRef): string {
   const block = lines.slice(start, end)
   lines.splice(start, end - start)
   return addToIdeas(lines.join(eol), block)
+}
+
+// Takes an unchecked idea and its detail lines, unchanged, out of the Ideas section to the end of the queue: after the
+// last Refined item, or right above the `## Ideas` heading when there is none. This is how a person promotes an idea
+// that needs no refine interview. A Refined, checked or changed ref is stale.
+export function moveToRefined(text: string, ref: ItemRef): string {
+  const { queue, index } = locate(text, ref, ideaItems)
+  const { lines, eol } = splitLines(text)
+  const start = queue[index].line
+  const end = blockEnd(lines, start)
+  const block = lines.splice(start, end - start)
+  const refined = parseBacklog(lines.join(eol)).filter((i) => !i.idea)
+  if (refined.length) lines.splice(blockEnd(lines, refined[refined.length - 1].line), 0, ...block)
+  else lines.splice(lines.findIndex(isIdeasHeading), 0, ...block, '')
+  if (lines[lines.length - 1] !== '') lines.push('')
+  return lines.join(eol)
 }
 
 // Target queue position for a card dragged from `from` and dropped on the upper (after = false) or lower

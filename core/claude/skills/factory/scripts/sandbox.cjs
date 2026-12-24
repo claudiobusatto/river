@@ -7430,6 +7430,9 @@ function defaultPaths(dir = DEFAULT_DIR) {
   };
 }
 var DEFAULT_PATHS = defaultPaths();
+function intakesDir(paths) {
+  return paths.dir === "." ? "intakes" : `${paths.dir}/intakes`;
+}
 var ABSOLUTE = /^([/\\]|[A-Za-z]:)/;
 function cleanPath(value, allowDot) {
   if (typeof value !== "string") return void 0;
@@ -7508,6 +7511,7 @@ function protectedPaths(paths = DEFAULT_PATHS) {
     `${paths.workers}/`,
     `${paths.stages}/`,
     `${paths.scenarios}/`,
+    `${intakesDir(paths)}/`,
     `${paths.scorers}/`,
     CI_DESCRIPTION
   ];

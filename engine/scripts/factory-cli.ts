@@ -1,7 +1,7 @@
 // The skill's script: checks factory/factory.yaml, prints what it resolves to, prints a worker's prompt, traces
 // acceptance evidence, or writes the YAML from factory/settings.json. `npm run build` bundles it, with the `yaml`
 // library, into .claude/skills/factory/scripts/factory.cjs and its OpenCode copy, so a user's repo installs nothing.
-// Only `migrate`, `save-plan`, `learn`, `record-score` and `score-error` write files. It sets process.exitCode and lets Node end, so piped output is never cut off.
+// Only `migrate`, `intake-add`, `save-plan`, `learn`, `record-score` and `score-error` write files. It sets process.exitCode and lets Node end, so piped output is never cut off.
 import { createHash } from 'node:crypto'
 import { closeSync, constants, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
@@ -43,6 +43,7 @@ import {
 } from '../src/scorers'
 import { workerPrompt } from '../src/contract'
 import { formatProblem, inspectFactory } from '../src/factoryfile'
+import { addIntakeItems, intakeFile, isIntakeName, readIntake, INTAKE_NAME_PROBLEM, type Intake } from '../src/intake'
 import { migrate } from '../src/migrate'
 import { readJobPlan, savePlan } from '../src/planfile'
 import { nextStep, planFromFactory } from '../src/stageplan'
@@ -83,6 +84,10 @@ Commands:
   record-score <job id> <scorer> [root]  validate the scorer's result file and rewrite it as canonical JSON with the
                          scorer version; prints {ok, label, score, version} or {ok:false, problems} and writes nothing
   score-error <job id> <scorer> [root]  record an error result for a malformed or missing result file as JSON
+  intake <name> [root]   check factory/intakes/<name>/intake.md and print it as one JSON object
+                         {name, schedule, to, maxItems, enabled, prompt, model?}. Exit 1 with the problems when not valid
+  intake-add <name> [root]  read {"items": [{"title", "details"}]} on stdin and add them to the backlog, in Ideas or in the
+                         queue as the intake says; prints {added, skipped}. The caller holds the factory lock
   paths [root]           print the resolved factory paths (factory.factoryDir and factory.paths) as JSON
 
 The repo root is the current directory when left out. Paths are configured in .vscode/settings.json
@@ -100,6 +105,8 @@ if (command === 'prompt' && flagAt !== -1) {
 // `prompt` has the worker first, and the job commands the job id first, so the repo root is the second argument.
 const firstIsName =
   command === 'prompt' ||
+  command === 'intake' ||
+  command === 'intake-add' ||
   command === 'save-plan' ||
   command === 'job-plan' ||
   command === 'next' ||
@@ -145,6 +152,8 @@ else if (command === 'retro-due' && worker !== undefined && retroStage !== undef
 else if (command === 'learn' && worker !== undefined) runLearn(worker)
 else if (command === 'ui-report' && worker !== undefined) runUiReport(worker)
 else if (command === 'migrate') runMigrate()
+else if (command === 'intake' && worker !== undefined) runIntake(worker)
+else if (command === 'intake-add' && worker !== undefined) runIntakeAdd(worker)
 else if (command === 'scenarios') runScenarios()
 else if (command === 'scorers') runScorers()
 else if (command === 'score-plan' && worker !== undefined) runScorePlan(worker)
@@ -155,6 +164,40 @@ else usage()
 function runPaths() {
   for (const problem of layout.problems) note(problem)
   console.log(JSON.stringify(paths, null, 2))
+}
+
+// The intake when it is valid; its problems go to stderr otherwise.
+function intakeAt(name: string): Intake | undefined {
+  const found = readIntake(root, paths, name)
+  if (found?.intake) return found.intake
+  process.exitCode = 1
+  if (!isIntakeName(name)) console.error(`intake ${JSON.stringify(name)}: the name ${INTAKE_NAME_PROBLEM}`)
+  else if (!found) console.error(`${intakeFile(paths, name)} does not exist`)
+  else for (const problem of found.problems) console.error(`${found.file}: ${problem}`)
+  return undefined
+}
+
+function runIntake(name: string) {
+  const intake = intakeAt(name)
+  if (intake) console.log(JSON.stringify(intake, null, 2))
+}
+
+function runIntakeAdd(name: string) {
+  const intake = intakeAt(name)
+  if (!intake) return
+  const file = absPath(root, paths.backlog)
+  try {
+    const stat = lstatSync(file, { throwIfNoEntry: false })
+    if (stat && !stat.isFile()) throw new Error(`${paths.backlog} is not a plain file`)
+    const old = stat ? readFileSync(file, 'utf8') : '# Backlog\n'
+    const result = addIntakeItems(old, intake, JSON.parse(readFileSync(0, 'utf8')))
+    if ('error' in result) throw new Error(result.error)
+    if (result.added.length > 0) writeFileSync(file, result.text)
+    console.log(JSON.stringify({ added: result.added, skipped: result.skipped }, null, 2))
+  } catch (e) {
+    console.error(`intake-add: ${e instanceof Error ? e.message : String(e)}`)
+    process.exitCode = 1
+  }
 }
 
 function usage() {

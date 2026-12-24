@@ -1,7 +1,7 @@
 // How much the factory may merge on its own, per repo: `autonomy` and `alwaysEscalate` in factory/settings.json.
 // The approver and the orchestrator apply these rules from their markdown prompts; this module holds the values the
 // extension validates, shows in the Models form and writes, so it stays free of `vscode` and is tested directly.
-import { DEFAULT_PATHS, type FactoryPaths } from './layout'
+import { DEFAULT_PATHS, intakesDir, type FactoryPaths } from './layout'
 
 // CI config, repo-relative as git prints it. src/decision.ts re-exports it for `riskFloor` (a CI change is high
 // risk); it is defined here because the webview imports this module and must not pull in decision.ts's node:fs.
@@ -45,6 +45,7 @@ export function protectedPaths(paths: FactoryPaths = DEFAULT_PATHS): string[] {
     `${paths.workers}/`,
     `${paths.stages}/`,
     `${paths.scenarios}/`,
+    `${intakesDir(paths)}/`,
     `${paths.scorers}/`,
     CI_DESCRIPTION,
   ]
@@ -59,7 +60,7 @@ export function isProtectedPath(path: string, paths: FactoryPaths = DEFAULT_PATH
   if (p === paths.settings || p === paths.constitution || p === paths.learnings) return true
   if (p === paths.factoryYaml) return true
   // Without the slash too: git prints a folder that became a symlink as a file.
-  for (const folder of [paths.workers, paths.stages, paths.scenarios, paths.scorers])
+  for (const folder of [paths.workers, paths.stages, intakesDir(paths), paths.scenarios, paths.scorers])
     if (p === folder || p.startsWith(`${folder}/`)) return true
   return CI.test(p)
 }

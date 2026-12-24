@@ -1,4 +1,4 @@
-// What a save of the Models form or the Autopilot popover changes in factory/factory.yaml and the worker files. The
+// What a save of the Models form, the Autopilot popover or the app's Settings page changes in factory/factory.yaml and the worker files. The
 // texts are edited by hand-sized cuts, so comments, quotes and line endings outside the changed key stay as they are.
 // Pure over strings apart from saveFiles. Never in a webview bundle: it needs `yaml` and Node.
 import {
@@ -26,8 +26,18 @@ import {
   type FactorySources,
   type ResolvedFactory,
 } from './factoryfile'
+import { isHarness, type Harness } from './harness'
 import { DEFAULT_PATHS, type FactoryPaths } from './layout'
-import { AUTONOMY_PROBLEM, MODEL_PROBLEM, cleanGlobs, isValidModel } from './settings'
+import {
+  AUTONOMY_PROBLEM,
+  DEFAULT_AGENT_TIMEOUT_MIN,
+  DEFAULT_SETTINGS,
+  MAX_PARALLEL,
+  MODEL_PROBLEM,
+  cleanGlobs,
+  isMaxParallel,
+  isValidModel,
+} from './settings'
 import { builtinKind, hasOwn, isBuiltinWorker, isWorkerName, ownValue } from './workers'
 
 export interface FileChange {
@@ -43,6 +53,11 @@ interface Edits {
   alwaysEscalate?: string[]
   // '' removes the worker's own model. Only workers the factory has: see isWorker.
   models: Partial<Record<string, string>>
+  // null removes the key, so the default applies again.
+  maxParallel?: number | null
+  harness?: Harness | null
+  // Only the changed keys of a worker. A null command removes its time limit too.
+  commands?: Record<string, { command?: string | null; timeoutMin?: number }>
 }
 
 // The path comes from a name that matches the worker rule and is a built-in role or a worker that has a file, never from
@@ -93,6 +108,50 @@ export function writeFactoryRoleModel(sources: FactorySources, role: unknown, mo
   })
 }
 
+export interface WorkerChange {
+  model?: string // '' removes it
+  command?: string // '' removes it, with its time limit
+  timeoutMin?: number
+}
+
+// The Settings page's Save: only what the message names changes. A null `maxParallel` or `harness` goes back to
+// the default.
+export function writeFactorySettings(
+  sources: FactorySources,
+  value: { maxParallel?: number | null; harness?: Harness | null; workers?: Record<string, WorkerChange> },
+): FactoryWrite {
+  return write(sources, ({ factory, settings }) => {
+    const edits: Edits = { models: {}, commands: {} }
+    const { maxParallel } = value
+    if (maxParallel !== undefined) {
+      if (maxParallel !== null && !isMaxParallel(maxParallel))
+        return { error: `maxParallel must be an integer from 1 to ${MAX_PARALLEL}` }
+      if (maxParallel !== (settings.maxParallel ?? null)) edits.maxParallel = maxParallel
+    }
+    const { harness } = value
+    if (harness !== undefined) {
+      if (harness !== null && !isHarness(harness)) return { error: 'harness must be "claude" or "opencode"' }
+      if (harness !== (settings.harness ?? null)) edits.harness = harness
+    }
+    for (const [name, change] of Object.entries(value.workers ?? {})) {
+      if (!isWorker(factory, name)) return { error: `${JSON.stringify(name)} is not a worker of this factory` }
+      if (change.model !== undefined) {
+        const error = addModel(edits, settings.models, name, change.model)
+        if (error !== undefined) return { error }
+      }
+      const now = ownValue(factory.workers, name)
+      const command = change.command === undefined ? now?.command : change.command.trim() || undefined
+      const edit: { command?: string | null; timeoutMin?: number } = {}
+      if (command !== now?.command) edit.command = command ?? null
+      if (command === undefined) {
+        if (change.timeoutMin !== undefined) return { error: `${name}: a time limit needs a command` }
+      } else if (change.timeoutMin !== undefined && change.timeoutMin !== now?.timeoutMin) edit.timeoutMin = change.timeoutMin
+      if (Object.keys(edit).length > 0) edits.commands![name] = edit
+    }
+    return edits
+  })
+}
+
 function addModel(
   edits: Edits,
   own: Partial<Record<string, string>> | undefined,
@@ -124,11 +183,19 @@ function write(sources: FactorySources, choose: (before: Valid) => Edits | { err
     const { autonomy, alwaysEscalate } = edits
     if (autonomy !== undefined) after.factoryText = setScalar(after.factoryText, 'autonomy', String(autonomy))
     if (alwaysEscalate) after.factoryText = setGlobs(after.factoryText, alwaysEscalate)
+    const { maxParallel } = edits
+    if (maxParallel === null) after.factoryText = withoutBom(after.factoryText, text => removeKey(text, 'maxParallel'))
+    else if (maxParallel !== undefined) after.factoryText = setScalar(after.factoryText, 'maxParallel', String(maxParallel))
+    if (edits.harness !== undefined) after.factoryText = setDefault(after.factoryText, 'harness', edits.harness)
     if (after.factoryText !== sources.factoryText) files.push({ file: paths.factoryYaml, text: after.factoryText })
-    for (const [role, model] of Object.entries(edits.models)) {
-      if (model === undefined) continue
+    for (const role of new Set([...Object.keys(edits.models), ...Object.keys(edits.commands ?? {})])) {
+      const model = ownValue(edits.models, role)
+      const command = ownValue(edits.commands, role)
       const i = after.workers.findIndex(w => w.name === role)
-      const text = setModel(i < 0 ? undefined : after.workers[i].text, model)
+      let text = i < 0 ? undefined : after.workers[i].text
+      if (model !== undefined) text = setModel(text, model)
+      if (command) text = setCommand(text, command)
+      if (text === undefined) continue
       if (i < 0) after.workers.push({ name: role, text })
       else after.workers[i] = { name: role, text }
       files.push({ file: workerFile(role, paths), text })
@@ -144,6 +211,8 @@ function write(sources: FactorySources, choose: (before: Valid) => Edits | { err
   const { expected, models } = withEdits(before, factory, edits)
   if (!isDeepStrictEqual([result.factory, result.settings.models ?? {}], [expected, models]))
     return { error: cannotEdit(paths) }
+  // The resolved harness is the same for `claude` and for no harness, so the key itself is checked too.
+  if (edits.harness !== undefined && (result.settings.harness ?? null) !== edits.harness) return { error: cannotEdit(paths) }
   return { files }
 }
 
@@ -154,7 +223,7 @@ function refuse({ problems }: FactoryDetails): { error: string } {
   return { error: `${formatProblem(problems[0])}. Nothing was saved.` }
 }
 
-function withEdits(before: FactoryDetails, factory: ResolvedFactory, { autonomy, alwaysEscalate, models }: Edits) {
+function withEdits(before: FactoryDetails, factory: ResolvedFactory, { autonomy, alwaysEscalate, maxParallel, harness, models, commands }: Edits) {
   const expected = structuredClone(factory)
   const own: Partial<Record<string, string>> = { ...before.settings.models }
   if (autonomy !== undefined) expected.autonomy = autonomy as ResolvedFactory['autonomy']
@@ -168,6 +237,21 @@ function withEdits(before: FactoryDetails, factory: ResolvedFactory, { autonomy,
     const now = own[role] ?? before.defaultModel
     if (now === undefined) delete worker.model
     else worker.model = now
+  }
+  if (harness !== undefined) expected.harness = harness ?? DEFAULT_SETTINGS.harness
+  if (maxParallel !== undefined) expected.maxParallel = maxParallel ?? DEFAULT_SETTINGS.maxParallel
+  for (const [role, { command, timeoutMin }] of Object.entries(commands ?? {})) {
+    // A worker that gets a file also gets the factory's default model, as every worker with one has.
+    if (!hasOwn(expected.workers, role))
+      expected.workers[role] = { kind: builtinKind(role), ...(before.defaultModel !== undefined ? { model: before.defaultModel } : {}) }
+    const worker = expected.workers[role]
+    if (command === null) {
+      delete worker.command
+      delete worker.timeoutMin
+      continue
+    }
+    if (command !== undefined) worker.command = command
+    worker.timeoutMin = timeoutMin ?? worker.timeoutMin ?? DEFAULT_AGENT_TIMEOUT_MIN
   }
   return { expected, models: own }
 }
@@ -268,6 +352,89 @@ function setModel(whole: string | undefined, model: string): string {
     const next = model === '' ? removeKey(inside, 'model') : setScalar(inside, 'model', model)
     return text.slice(0, parts.start) + (next === '' || next.endsWith('\n') ? next : next + eol) + text.slice(parts.end)
   })
+}
+
+// One key under `defaults`, removed when `value` is null. `defaults` goes with its last key.
+function setDefault(whole: string, key: string, value: string | null): string {
+  return withoutBom(whole, text => {
+    const { doc, map } = parse(text)
+    const eol = eolOf(text)
+    const pair = pairOf(map, 'defaults')
+    if (map?.flow) {
+      if (value === null) {
+        doc.deleteIn(['defaults', key])
+        if (isMap(pair?.value) && pair.value.items.length === 0) doc.delete('defaults')
+      } else doc.setIn(['defaults', key], quotedNode(value))
+      return reprint(text, doc)
+    }
+    if (!pair) {
+      if (value === null) throw new CannotEdit()
+      return appendLines(text, map, ['defaults:', `  ${key}: ${value}`])
+    }
+    const defaults = pair.value
+    if (!isMap(defaults)) throw new CannotEdit()
+    const own = pairOf(defaults, key)
+    if (own && value !== null) {
+      const [start, end] = rangeOf(own.value)
+      return text.slice(0, start) + value + text.slice(end)
+    }
+    if (!own && value === null) throw new CannotEdit()
+    if (own && defaults.items.length === 1) {
+      const start = rangeOf(pair.key)[0]
+      indentAt(text, start)
+      return text.slice(0, start) + text.slice(nextLine(text, defaults.flow ? rangeOf(defaults)[1] : rangeOf(own.value)[1]))
+    }
+    if (defaults.flow) {
+      const [start, end] = rangeOf(defaults)
+      const kept = defaults.items.filter(p => p !== own).map(p => text.slice(rangeOf(p.key)[0], rangeOf(p.value)[1]))
+      return `${text.slice(0, start)}{ ${[...(value === null ? [] : [`${key}: ${value}`]), ...kept].join(', ')} }${text.slice(end)}`
+    }
+    if (own) {
+      const start = rangeOf(own.key)[0]
+      indentAt(text, start)
+      return text.slice(0, lineStart(text, start)) + text.slice(nextLine(text, rangeOf(own.value)[1]))
+    }
+    const first = rangeOf(defaults.items[0].key)[0]
+    const indent = indentAt(text, first)
+    return `${text.slice(0, first)}${key}: ${value}${eol}${indent}${text.slice(first)}`
+  })
+}
+
+// `command` and `timeoutMin` in a worker.md, with the rest of the file kept.
+function setCommand(whole: string | undefined, edit: { command?: string | null; timeoutMin?: number }): string {
+  return withoutBom(whole ?? '---\n---\n', text => {
+    const eol = eolOf(text)
+    const parts = splitFrontmatter(text)
+    if (!parts) throw new CannotEdit()
+    let inside = parts.frontmatter === undefined ? '' : text.slice(parts.start, parts.end)
+    const fresh = inside === ''
+    if (edit.command === null) {
+      inside = removeKey(inside, 'command')
+      if (pairOf(parse(inside).map, 'timeoutMin')) inside = removeKey(inside, 'timeoutMin')
+    } else {
+      if (edit.command !== undefined) inside = setQuoted(inside, 'command', edit.command)
+      if (edit.timeoutMin !== undefined) inside = setScalar(inside, 'timeoutMin', String(edit.timeoutMin))
+    }
+    if (fresh) inside = inside.replace(/\n/g, eol)
+    if (inside !== '' && !inside.endsWith('\n')) inside += eol
+    if (parts.frontmatter === undefined) return `---${eol}${inside}---${eol}${text}`
+    return text.slice(0, parts.start) + inside + text.slice(parts.end)
+  })
+}
+
+// Text that may hold any character, such as a shell command: always written in double quotes.
+function setQuoted(text: string, key: string, value: string): string {
+  const { doc, map } = parse(text)
+  if (map?.flow) {
+    setNode(map, key, quotedNode(value))
+    return reprint(text, doc)
+  }
+  const pair = pairOf(map, key)
+  if (!pair) return appendLines(text, map, [`${key}: ${quoted(value)}`])
+  // A block scalar (`|`, `>`) takes up lines of its own.
+  if (!isScalar(pair.value) || pair.value.type?.startsWith('BLOCK')) throw new CannotEdit()
+  const [start, end] = rangeOf(pair.value)
+  return text.slice(0, start) + quoted(value) + text.slice(end)
 }
 
 function removeKey(text: string, key: string): string {
