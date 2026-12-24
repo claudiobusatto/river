@@ -14,6 +14,7 @@ import {
   hostAllowed,
   isGitName,
   isMountablePath,
+  isWorktreeName,
   jobContainerArgs,
   networkArgs,
   proxyContainerArgs,
@@ -201,6 +202,45 @@ describe('docker arguments', () => {
   test('a path that could add a mount option is refused', () => {
     expect(isMountablePath('/a b/c')).toBe(true)
     for (const p of ['/a,readonly', '/a"b', 'rel', '/a\nb']) expect(isMountablePath(p)).toBe(false)
+  })
+
+  test('AC-9: a worktree name is a safe direct child of the worktrees folder', () => {
+    for (const name of ['007-demo-base', '001-checks-gate-base-infra-base', 'base', 'a.b-c_d'])
+      expect(isWorktreeName(name)).toBe(true)
+    for (const name of [
+      '',
+      '.',
+      '..',
+      '../x',
+      'a/b',
+      'a\\b',
+      'a..b',
+      '..base',
+      'base..',
+      '/abs',
+      'a\u0000b',
+      'a\nb',
+      'x'.repeat(201),
+    ])
+      expect(isWorktreeName(name)).toBe(false)
+  })
+
+  test('AC-9: a base worktree keeps the job label and name while mounting the base folder', () => {
+    const args = jobContainerArgs({
+      name: 'n',
+      job: '007-demo',
+      image: 'img',
+      worktree: '/repo/.worktrees/007-demo-base',
+      uid: 501,
+      gid: 20,
+      command: 'true',
+    })
+    expect(all(args, '--label')).toEqual(['factory.job=007-demo'])
+    expect(all(args, '--workdir')).toEqual(['/repo/.worktrees/007-demo-base'])
+    expect(all(args, '--mount')).toEqual([
+      'type=bind,source=/repo/.worktrees/007-demo-base,target=/repo/.worktrees/007-demo-base',
+      'type=bind,source=/repo/.worktrees/007-demo-base/.git,target=/repo/.worktrees/007-demo-base/.git,readonly',
+    ])
   })
 })
 

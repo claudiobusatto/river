@@ -262,6 +262,106 @@ describe('AC8: run fails closed', () => {
   })
 })
 
+describe('AC-9: optional --worktree', () => {
+  const BASE = `${JOB}-base`
+  const makeBase = (name = BASE, git = true) => {
+    const dir = join(root, '.worktrees', name)
+    mkdirSync(dir, { recursive: true })
+    if (git) writeFileSync(join(dir, '.git'), 'gitdir: x\n')
+    return dir
+  }
+  const runBase = (command: string, name = BASE) =>
+    exec('run', '--root', root, '--job', JOB, '--worktree', name, '--', command)
+  const checkBase = (name = BASE) =>
+    exec('check', '--root', root, '--job', JOB, '--worktree', name)
+
+  test('selects the named direct child folder, keeps the job label and cleans it up', async () => {
+    const dir = makeBase()
+    const r = await runBase(`cd '${dir}' && echo from-base`)
+    expect(r).toEqual({ code: 0, out: 'from-base\n', err: '' })
+    const job = started()[0]
+    expect(job).toContain(`type=bind,source=${dir},target=${dir}`)
+    expect(job).toContain(`type=bind,source=${dir}/.git,target=${dir}/.git,readonly`)
+    expect(job).toContain('--label')
+    expect(job).toContain(`factory.job=${JOB}`)
+    const at = (flag: string) => job[job.indexOf(flag) + 1]
+    expect(at('--workdir')).toBe(dir)
+    expect(job.join(' ')).not.toContain(`source=${root}/.worktrees/${JOB},`)
+    expect(job).toContain(`${process.getuid!()}:${process.getgid!()}`)
+    expectRemoved()
+    expect(await checkBase()).toEqual({ code: 0, out: '', err: '' })
+  })
+
+  test('without --worktree the job worktree is selected as before', async () => {
+    const dir = makeBase()
+    expect((await run(`cd '${root}/.worktrees/${JOB}' && echo from-job`)).out).toBe('from-job\n')
+    const job = started()[0]
+    expect(job.join('\n')).toContain(`source=${root}/.worktrees/${JOB},`)
+    expect(job.join('\n')).not.toContain(`source=${dir},`)
+    expectRemoved()
+  })
+
+  test.each(['..', '../x', 'x/y', 'a\\b', 'a..b', '/tmp/base', 'a\nb'])(
+    'refuses the traversal or unsafe worktree name %p',
+    async name => {
+      const r = await runBase('echo no', name)
+      expect(r).toEqual({ code: 125, out: '', err: 'factory sandbox: --worktree is not a worktree folder name\n' })
+      expect(started()).toEqual([])
+      expect(await checkBase(name)).toEqual({
+        code: 125,
+        out: '',
+        err: '--worktree is not a worktree folder name\n',
+      })
+    },
+  )
+
+  test('an empty worktree name is a usage error', async () => {
+    const r = await runBase('echo no', '')
+    expect(r).toMatchObject({ code: 125, out: '' })
+    expect(r.err).toStartWith('factory sandbox: usage: ')
+    expect(started()).toEqual([])
+    expect(calls()).toEqual([])
+  })
+
+  test('refuses a missing folder, one without a .git file, a symlinked folder and a symlinked .git', async () => {
+    expect((await runBase('echo no', `${JOB}-missing`)).err).toBe(
+      `factory sandbox: ${root}/.worktrees/${JOB}-missing is not a worktree folder\n`,
+    )
+    mkdirSync(join(root, '.worktrees/008-nogit-base'))
+    expect((await checkBase('008-nogit-base')).err).toBe(
+      `${root}/.worktrees/008-nogit-base has no .git file, so it is not a worktree\n`,
+    )
+    const real = makeBase('009-real-base')
+    symlinkSync(real, join(root, '.worktrees/009-link-base'))
+    expect((await runBase('echo no', '009-link-base')).err).toBe(
+      `factory sandbox: ${root}/.worktrees/009-link-base is not a worktree folder\n`,
+    )
+    mkdirSync(join(root, '.worktrees/010-symlink-git-base'))
+    symlinkSync(join(real, '.git'), join(root, '.worktrees/010-symlink-git-base/.git'))
+    expect((await checkBase('010-symlink-git-base')).err).toBe(
+      `${root}/.worktrees/010-symlink-git-base has no .git file, so it is not a worktree\n`,
+    )
+  })
+
+  test('refuses nested git repos in the base worktree, and check does too', async () => {
+    const dir = makeBase()
+    const line = (path: string) =>
+      `nested git repo, whose config could run programs on the host: ${path}. Remove it from the worktree\n`
+    const r = await runBase(`cd '${dir}' && mkdir -p x/.git`)
+    expect(r).toEqual({ code: 125, out: '', err: `factory sandbox: ${line('x/.git')}` })
+    expectRemoved()
+    expect(await checkBase()).toEqual({ code: 125, out: '', err: line('x/.git') })
+  })
+
+  test('--worktree on check needs --job, and failed names run nothing', async () => {
+    makeBase()
+    expect(await exec('check', '--root', root, '--worktree', BASE)).toMatchObject({ code: 125, out: '' })
+    expect(calls()).toEqual([])
+    expect(await runBase('echo no', '../x')).toMatchObject({ code: 125, out: '' })
+    expect(calls()).toEqual([])
+  })
+})
+
 describe('nested git repos', () => {
   const line = (path: string) =>
     `nested git repo, whose config could run programs on the host: ${path}. Remove it from the worktree\n`

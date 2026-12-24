@@ -113,6 +113,73 @@ const rows: Row[] = [
   { name: 'a check failed, no fix yet', facts: { stage: 'build', ...counters, checks: [0, 1, null] }, next: 'build', reason: 'checks-failed', counters: { checkFixes: 1 } },
   { name: 'a check failed after 1 fix', facts: { stage: 'build', ...counters, checkFixes: 1, checks: [2] }, next: 'build', reason: 'checks-failed', counters: { checkFixes: 2 } },
   { name: 'a check failed after 2 fixes', facts: { stage: 'build', ...counters, checkFixes: 2, checks: [0, 1, null] }, next: 'human', reason: 'checks-failed-after-fixes', counters: { checkFixes: 2 } },
+  { name: 'base fails a check and checkFixes stays 1', facts: { stage: 'build', ...counters, checkFixes: 1, checks: [0, 1, null], baseChecks: [0, 3] }, next: 'human', reason: 'base-broken', counters: { checkFixes: 1 } },
+  { name: 'base fails the first check with checkFixes 0', facts: { stage: 'build', ...counters, checks: [1, null], baseChecks: [2] }, next: 'human', reason: 'base-broken', counters: { checkFixes: 0 } },
+  { name: 'base passes and the branch fails with checkFixes 0', facts: { stage: 'build', ...counters, checks: [0, 1, null], baseChecks: [0, 0] }, next: 'build', reason: 'checks-failed', counters: { checkFixes: 1 } },
+  { name: 'base passes and the branch fails with checkFixes 1', facts: { stage: 'build', ...counters, checkFixes: 1, checks: [0, 1, null], baseChecks: [0, 0] }, next: 'build', reason: 'checks-failed', counters: { checkFixes: 2 } },
+  { name: 'base passes and the branch fails with checkFixes 2', facts: { stage: 'build', ...counters, checkFixes: 2, checks: [0, 1, null], baseChecks: [0, 0] }, next: 'human', reason: 'checks-failed-after-fixes', counters: { checkFixes: 2 } },
+  { name: 'an infra failure with no retry yet', facts: { stage: 'build', ...counters, checkFixes: 1, checks: [0, 1, null], infraRetries: 0 }, next: 'build', reason: 'checks-infra-retry', counters: { checkFixes: 1 } },
+  { name: 'an infra failure after one retry', facts: { stage: 'build', ...counters, checkFixes: 1, checks: [0, 1, null], infraRetries: 1 }, next: 'human', reason: 'infra', counters: { checkFixes: 1 } },
+  {
+    name: 'a custom checks stage stops on a broken base with checkFixes unchanged',
+    plan: lightPlan,
+    facts: { stage: 'build', round: 1, checkFixes: 1, reworkCounts: { review: 0 }, checks: [1], baseChecks: [2] },
+    next: 'human',
+    reason: 'base-broken',
+    custom: true,
+    reworkCounts: { review: 0 },
+    counters: { checkFixes: 1 },
+  },
+  {
+    name: 'a custom checks stage retries an infra failure in place',
+    plan: lightPlan,
+    facts: { stage: 'build', round: 1, checkFixes: 1, reworkCounts: { review: 0 }, checks: [0, 1, null], infraRetries: 0 },
+    next: 'build',
+    reason: 'checks-infra-retry',
+    custom: true,
+    reworkCounts: { review: 0 },
+    counters: { checkFixes: 1 },
+  },
+  {
+    name: 'a custom checks stage stops on an infra failure after one retry',
+    plan: lightPlan,
+    facts: { stage: 'build', round: 1, checkFixes: 1, reworkCounts: { review: 0 }, checks: [0, 1, null], infraRetries: 1 },
+    next: 'human',
+    reason: 'infra',
+    custom: true,
+    reworkCounts: { review: 0 },
+    counters: { checkFixes: 1 },
+  },
+  {
+    name: 'a custom checks stage sends a branch failure with a passing base to the builder',
+    plan: lightPlan,
+    facts: { stage: 'build', round: 1, checkFixes: 1, reworkCounts: { review: 0 }, checks: [0, 1, null], baseChecks: [0, 0] },
+    next: 'build',
+    reason: 'checks-failed',
+    custom: true,
+    reworkCounts: { review: 0 },
+    counters: { checkFixes: 2 },
+  },
+  {
+    name: 'a custom checks stage sends a branch failure with a passing base to the builder from 0',
+    plan: lightPlan,
+    facts: { stage: 'build', round: 1, checkFixes: 0, reworkCounts: { review: 0 }, checks: [0, 1, null], baseChecks: [0, 0] },
+    next: 'build',
+    reason: 'checks-failed',
+    custom: true,
+    reworkCounts: { review: 0 },
+    counters: { checkFixes: 1 },
+  },
+  {
+    name: 'a custom checks stage stops after two fixes with a passing base',
+    plan: lightPlan,
+    facts: { stage: 'build', round: 1, checkFixes: 2, reworkCounts: { review: 0 }, checks: [0, 1, null], baseChecks: [0, 0] },
+    next: 'human',
+    reason: 'checks-failed-after-fixes',
+    custom: true,
+    reworkCounts: { review: 0 },
+    counters: { checkFixes: 2 },
+  },
   { name: 'a review asks for changes', facts: { stage: 'review', ...counters, reviews: { ...allReviews, ux: 'CHANGES' } }, next: 'build', reason: 'changes', counters: { reworksLeft: 1 } },
   { name: 'the test guard asks for changes', facts: { stage: 'review', ...counters, reviews: { ...allReviews, tests: 'CHANGES' } }, next: 'build', reason: 'changes', counters: { reworksLeft: 1 } },
   { name: 'changes with the last rework left', facts: { stage: 'review', ...counters, reworksLeft: 1, reviews: { ...allReviews, code: 'CHANGES' } }, next: 'build', reason: 'changes', counters: { reworksLeft: 0 } },
@@ -329,6 +396,20 @@ describe('AC-7: bad facts', () => {
     ['failed that is not a boolean', { stage: 'build', ...counters, failed: 'yes' }, 'fact failed must be true or false'],
     ['a missing hasBuild', { stage: 'command:rework', ...counters }, 'fact hasBuild must be true or false'],
     ['land without a failure', { stage: 'land', ...counters }, 'stage land has no next stage'],
+    ['baseChecks without a failed check', { stage: 'build', ...counters, checks: [0, 0], baseChecks: [0, 0] }, 'fact baseChecks needs a failed check'],
+    ['infraRetries without a failed check', { stage: 'build', ...counters, checks: [0], infraRetries: 0 }, 'fact infraRetries needs a failed check'],
+    ['baseChecks and infraRetries together', { stage: 'build', ...counters, checks: [1], baseChecks: [1], infraRetries: 0 }, 'fact baseChecks and infraRetries cannot be used together'],
+    ['baseChecks on a stage without checks', { stage: 'review', ...counters, reviews: allReviews, baseChecks: [0] }, 'fact baseChecks is only for a stage with checks: true'],
+    ['infraRetries on a stage without checks', { stage: 'triage', ...counters, verdict: 'ready', infraRetries: 1 }, 'fact infraRetries is only for a stage with checks: true'],
+    ['baseChecks without a checks fact', { stage: 'build', ...counters, baseChecks: [0] }, 'fact baseChecks needs a failed check'],
+    ['a baseChecks entry that is not an integer', { stage: 'build', ...counters, checks: [1], baseChecks: ['1'] }, 'fact baseChecks must hold only whole-number exit codes'],
+    ['a baseChecks entry that is null', { stage: 'build', ...counters, checks: [1], baseChecks: [null] }, 'fact baseChecks must hold only whole-number exit codes'],
+    ['a baseChecks non-zero entry before the last', { stage: 'build', ...counters, checks: [0, 1], baseChecks: [1, 0] }, 'fact baseChecks must be zero before its last entry'],
+    ['baseChecks longer than the failed branch check', { stage: 'build', ...counters, checks: [1], baseChecks: [0, 0] }, 'fact baseChecks must not be longer'],
+    ['baseChecks all zeros shorter than the failed branch check', { stage: 'build', ...counters, checks: [0, 0, 1], baseChecks: [0, 0] }, 'fact baseChecks must reach the failed branch check'],
+    ['infraRetries of 2', { stage: 'build', ...counters, checks: [1], infraRetries: 2 }, 'fact infraRetries must be 0 or 1'],
+    ['infraRetries of -1', { stage: 'build', ...counters, checks: [1], infraRetries: -1 }, 'fact infraRetries must be 0 or 1'],
+    ['infraRetries that is not a number', { stage: 'build', ...counters, checks: [1], infraRetries: '0' }, 'fact infraRetries must be 0 or 1'],
   ])('%s', (_name, facts, message) => {
     const text = error(facts)
     expect(text).toContain(message)
@@ -344,6 +425,12 @@ describe('AC-7: bad facts', () => {
 
   test('a null after a failure did not run', () => {
     expect(nextStep(plan, { stage: 'build', ...counters, checks: [1, null, null] })).toMatchObject({ reason: 'checks-failed' })
+  })
+
+  test('bad baseChecks and infraRetries facts on a custom checks stage name their fact', () => {
+    expect(error({ stage: 'build', round: 1, checkFixes: 0, reworkCounts: { review: 0 }, checks: [0], baseChecks: [0] }, lightPlan)).toContain('fact baseChecks needs a failed check')
+    expect(error({ stage: 'build', round: 1, checkFixes: 0, reworkCounts: { review: 0 }, checks: [1], baseChecks: [2, 0] }, lightPlan)).toContain('fact baseChecks must be zero before its last entry')
+    expect(error({ stage: 'build', round: 1, checkFixes: 0, reworkCounts: { review: 0 }, checks: [1], infraRetries: 2 }, lightPlan)).toContain('fact infraRetries must be 0 or 1')
   })
 })
 

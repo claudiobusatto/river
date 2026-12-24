@@ -92,6 +92,88 @@ test('AC9: both skill copies have the same gate and guard sections', () => {
   // The gate differs only in how the builder is brought back (SendMessage vs a fresh task subagent).
   const strip = (s: string) => s.replace(/set stage `build`, and .*? Use this message:/, '')
   expect(strip(section(opencode, '## Checks gate'))).toBe(strip(section(claude, '## Checks gate')))
+  expect(section(opencode, '## Container isolation')).toBe(section(claude, '## Container isolation'))
+})
+
+describe.each(SKILLS)('%s checks gate 001', path => {
+  const skill = read(path)
+  const gate = section(skill, '## Checks gate')
+  const files = section(skill, '## Files')
+  const run = section(skill, '## Running a job')
+  const container = section(skill, '## Container isolation')
+
+  test('AC-6: reruns CHECKS on the merge base in a throwaway worktree and caches by commit and command', () => {
+    for (const phrase of [
+      'git -C <worktree> merge-base <base> factory/<id>',
+      '`<base>` is the branch the job lands on (`main`, or `baseBranch` from the repo settings)',
+      '`factory/jobs/<id>/logs/base-checks.json`',
+      'mapping the merge-base commit to an object mapping each original command string to its integer exit code',
+      'Before creating a worktree, check the cache for that merge-base commit',
+      'If any cached non-zero entry is at an index up to the failed check, the base failed at the first such index',
+      'If the cached entry for `C` itself is `0`, the base passed it',
+      'Neither cached case reruns a check or creates a worktree',
+      'throwaway detached worktree `<worktrees>/<id>-base` at the merge base (remove a stale one first)',
+      'run CHECKS from the first command through `C` in order in that worktree',
+      'record each non-infra exit code in the cache keyed by that merge-base commit and the original command',
+      'stop at the first non-zero',
+      'Cached zero entries of earlier checks are still executed while preparing the worktree when a later command must be rerun, so side effects such as installs exist',
+      '`logs/base-checks.log`, truncated before each base rerun',
+      'Always remove the base worktree with `git worktree remove --force` after the rerun, including on a stop or error',
+      'all zeros when the base passed through `C`, ending in the first non-zero exit code when the base failed',
+    ])
+      expect(gate).toContain(phrase)
+    expect(files).toContain('factory/jobs/<id>/logs/base-checks.log')
+    expect(files).toContain('factory/jobs/<id>/logs/base-checks.json')
+  })
+
+  test('AC-7: classifies only the failed command output and retries an infra failure once before stopping', () => {
+    for (const phrase of [
+      "node '<this skill's base directory>/scripts/factory.cjs' check-infra <c>",
+      'the bytes appended to `logs/checks.log` from where `C` started',
+      '{"kind":"missing-tool"|"disk-full"|"network"|null}',
+      '"infraRetries": 0',
+      'checks-infra-retry',
+      'rerun `C` once in the same worktree',
+      'With container isolation',
+      'retry that exits 0 counts as a pass',
+      'record its exit code as 0 in `checks` and continue with the remaining CHECKS',
+      '"infraRetries": 1',
+      '`infra failure: <command> exited <code> (<kind>) after a retry`',
+      '`missing tool`, `disk full` or `network`',
+      'without resuming the builder or changing `checkFixes`',
+      'A retry that exits non-zero without an infra kind continues as a normal check failure',
+      'Base commands follow the same infra classification and one-retry rule as step 3; an infra stop does not cache its result',
+    ])
+      expect(gate).toContain(phrase)
+    expect(run).toContain('| `infra` | `infra failure: <command> exited <code> (<kind>) after a retry` |')
+    expect(files).toContain('check-infra')
+  })
+
+  test('AC-8: a base failure stops at needs-human without resuming the builder or changing checkFixes', () => {
+    for (const phrase of [
+      'On `base-broken`: set stage `needs-human` with note `base broken: <command> exited <code> on the merge base`',
+      'where `<command>` is the first command that failed on the base',
+      'Stop, do not resume the builder and leave `checkFixes` unchanged',
+      '`checks` in `job.json` and cache keys always keep the original unwrapped command',
+    ])
+      expect(gate).toContain(phrase)
+    expect(run).toContain('| `base-broken` | `base broken: <command> exited <code> on the merge base` |')
+  })
+
+  test('AC-9: container isolation runs base checks only through the sandbox with --worktree', () => {
+    expect(container).toContain(
+      '`<sandbox> check --root <root> --job <id> --worktree <id>-base` before running there',
+    )
+    expect(container).toContain(
+      "`<sandbox> run --root <root> --job <id> --worktree <id>-base -- '<command>'`",
+    )
+    expect(container).toContain('`--job <id>` still names and labels the container, so `<sandbox> clean --job <id>` covers the base worktree too')
+    expect(container).toContain('Exit code 125 while checking the base worktree is the Docker check failure note, never `base-broken` or `infra`')
+    expect(container).toContain('Run base commands only through the sandbox when isolation is on, never on the host')
+    expect(gate).toContain('`<sandbox> check --root <root> --job <id> --worktree <id>-base`')
+    expect(gate).toContain("`<sandbox> run --root <root> --job <id> --worktree <id>-base -- '<command>'`")
+    expect(gate).toContain('Exit 125 while checking the base worktree is the Docker check failure note, never `base-broken` or `infra`')
+  })
 })
 
 describe('AC10: agents', () => {

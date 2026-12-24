@@ -7642,6 +7642,9 @@ var JOB_ID = /^\d{3,}-[a-z0-9][a-z0-9-]{0,99}$/;
 function isJobId(v) {
   return JOB_ID.test(v);
 }
+function isWorktreeName(v) {
+  return v.length > 0 && v.length <= 200 && v !== "." && !v.includes("..") && !/[\/\\\u0000-\u001f\u007f]/.test(v);
+}
 function isMountablePath(path) {
   return path.startsWith("/") && !/[,"\r\n]/.test(path);
 }
@@ -9105,11 +9108,11 @@ async function check(root) {
   }
   return container;
 }
-function worktreeOf(root, job) {
+function worktreeOf(root, name) {
   const layout = layoutAt(root, process.env);
   if (layout.problems.length > 0) throw new Failure(layout.problems[0]);
   const folder = absPath(root, layout.paths.worktrees);
-  const worktree = (0, import_node_path3.join)(folder, job);
+  const worktree = (0, import_node_path3.join)(folder, name);
   const is = (path, kind) => {
     const stat = (0, import_node_fs3.lstatSync)(path, { throwIfNoEntry: false });
     return stat !== void 0 && stat[kind]();
@@ -9158,10 +9161,12 @@ async function waitForProxy(proxy2, stopped) {
     await new Promise((r) => setTimeout(r, 100));
   }
 }
-async function run(root, job, command) {
+async function run(root, job, command, worktreeName) {
   if (!isJobId(job)) throw new Failure("--job is not a job id");
+  if (worktreeName !== void 0 && !isWorktreeName(worktreeName))
+    throw new Failure("--worktree is not a worktree folder name");
   const container = await check(root);
-  const worktree = worktreeOf(root, job);
+  const worktree = worktreeOf(root, worktreeName ?? job);
   refuseNestedRepos(worktree);
   try {
     return await runContainer(container, job, worktree, command);
@@ -9259,7 +9264,7 @@ function proxy(allow) {
 function say(line) {
   process.stderr.write(line.replace(/[\u0000-\u001f\u007f]+/g, " ") + "\n");
 }
-var USAGE = "usage: sandbox.cjs check --root <repo root> [--job <id>] | run --root <repo root> --job <id> -- '<command>' | clean --job <id>";
+var USAGE = "usage: sandbox.cjs check --root <repo root> [--job <id>] [--worktree <name>] | run --root <repo root> --job <id> [--worktree <name>] -- '<command>' | clean --job <id>";
 function parseArgs(args, names) {
   const end = args.indexOf("--");
   const flags = end < 0 ? args : args.slice(0, end);
@@ -9270,25 +9275,39 @@ function parseArgs(args, names) {
   if (flags.length !== names.length * 2 || options.includes("")) throw new Failure(USAGE);
   return { options, rest: end < 0 ? [] : args.slice(end + 1) };
 }
+function flagsOf(args) {
+  const end = args.indexOf("--");
+  return end < 0 ? args : args.slice(0, end);
+}
 async function main([name, ...args]) {
   if (name === "proxy") {
     proxy(args);
     return 0;
   }
   if (name === "check") {
-    const withJob = args.includes("--job");
-    const { options, rest } = parseArgs(args, withJob ? ["--root", "--job"] : ["--root"]);
+    const flags = flagsOf(args);
+    const withJob = flags.includes("--job");
+    const withWorktree = flags.includes("--worktree");
+    if (withWorktree && !withJob) throw new Failure(USAGE);
+    const names = withWorktree ? ["--root", "--job", "--worktree"] : withJob ? ["--root", "--job"] : ["--root"];
+    const { options, rest } = parseArgs(args, names);
     if (rest.length > 0) throw new Failure(USAGE);
     const root = (0, import_node_path3.resolve)(options[0]);
     if (withJob && !isJobId(options[1])) throw new Failure("--job is not a job id");
+    const worktreeName = withWorktree ? options[2] : void 0;
+    if (worktreeName !== void 0 && !isWorktreeName(worktreeName))
+      throw new Failure("--worktree is not a worktree folder name");
     await check(root);
-    if (withJob) refuseNestedRepos(worktreeOf(root, options[1]));
+    if (withJob) refuseNestedRepos(worktreeOf(root, worktreeName ?? options[1]));
     return 0;
   }
   if (name === "run") {
-    const { options, rest } = parseArgs(args, ["--root", "--job"]);
+    const withWorktree = flagsOf(args).includes("--worktree");
+    const names = withWorktree ? ["--root", "--job", "--worktree"] : ["--root", "--job"];
+    const { options, rest } = parseArgs(args, names);
     if (rest.length !== 1 || rest[0].trim() === "") throw new Failure(USAGE);
-    return run((0, import_node_path3.resolve)(options[0]), options[1], rest[0]);
+    const worktreeName = withWorktree ? options[2] : void 0;
+    return run((0, import_node_path3.resolve)(options[0]), options[1], rest[0], worktreeName);
   }
   if (name === "clean") {
     const { options, rest } = parseArgs(args, ["--job"]);

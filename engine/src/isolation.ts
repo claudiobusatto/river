@@ -158,6 +158,18 @@ export function isJobId(v: string): boolean {
   return JOB_ID.test(v)
 }
 
+// A direct child folder name of the worktrees folder, such as `<job-id>-base`. Never a path, a traversal or a
+// name with a separator, a control character or `..`.
+export function isWorktreeName(v: string): boolean {
+  return (
+    v.length > 0 &&
+    v.length <= 200 &&
+    v !== '.' &&
+    !v.includes('..') &&
+    !/[\/\\\u0000-\u001f\u007f]/.test(v)
+  )
+}
+
 // `--mount` is a comma-separated list with CSV quoting, so these characters could add an option to it.
 export function isMountablePath(path: string): boolean {
   return path.startsWith('/') && !/[,"\r\n]/.test(path)

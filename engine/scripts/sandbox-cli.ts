@@ -17,6 +17,7 @@ import {
   isAllowEntry,
   isGitName,
   isJobId,
+  isWorktreeName,
   isMountablePath,
   jobContainerArgs,
   networkArgs,
@@ -111,11 +112,11 @@ async function check(root: string): Promise<ContainerSettings> {
 }
 
 // lstat, so a symlink left in place of the worktree cannot mount another folder of the host.
-function worktreeOf(root: string, job: string): string {
+function worktreeOf(root: string, name: string): string {
   const layout = layoutAt(root, process.env)
   if (layout.problems.length > 0) throw new Failure(layout.problems[0])
   const folder = absPath(root, layout.paths.worktrees)
-  const worktree = join(folder, job)
+  const worktree = join(folder, name)
   const is = (path: string, kind: 'isDirectory' | 'isFile') => {
     const stat = lstatSync(path, { throwIfNoEntry: false })
     return stat !== undefined && stat[kind]()
@@ -174,10 +175,12 @@ async function waitForProxy(proxy: string, stopped: () => boolean): Promise<void
   }
 }
 
-async function run(root: string, job: string, command: string): Promise<number> {
+async function run(root: string, job: string, command: string, worktreeName?: string): Promise<number> {
   if (!isJobId(job)) throw new Failure('--job is not a job id')
+  if (worktreeName !== undefined && !isWorktreeName(worktreeName))
+    throw new Failure('--worktree is not a worktree folder name')
   const container = await check(root)
-  const worktree = worktreeOf(root, job)
+  const worktree = worktreeOf(root, worktreeName ?? job)
   refuseNestedRepos(worktree)
   try {
     return await runContainer(container, job, worktree, command)
@@ -295,7 +298,7 @@ function say(line: string): void {
 }
 
 const USAGE =
-  "usage: sandbox.cjs check --root <repo root> [--job <id>] | run --root <repo root> --job <id> -- '<command>' | clean --job <id>"
+  "usage: sandbox.cjs check --root <repo root> [--job <id>] [--worktree <name>] | run --root <repo root> --job <id> [--worktree <name>] -- '<command>' | clean --job <id>"
 
 // The options before `--`, each exactly once, and what comes after it.
 function parseArgs(args: string[], names: string[]): { options: string[]; rest: string[] } {
@@ -309,25 +312,40 @@ function parseArgs(args: string[], names: string[]): { options: string[]; rest: 
   return { options, rest: end < 0 ? [] : args.slice(end + 1) }
 }
 
+function flagsOf(args: string[]): string[] {
+  const end = args.indexOf('--')
+  return end < 0 ? args : args.slice(0, end)
+}
+
 async function main([name, ...args]: string[]): Promise<number> {
   if (name === 'proxy') {
     proxy(args)
     return 0
   }
   if (name === 'check') {
-    const withJob = args.includes('--job')
-    const { options, rest } = parseArgs(args, withJob ? ['--root', '--job'] : ['--root'])
+    const flags = flagsOf(args)
+    const withJob = flags.includes('--job')
+    const withWorktree = flags.includes('--worktree')
+    if (withWorktree && !withJob) throw new Failure(USAGE)
+    const names = withWorktree ? ['--root', '--job', '--worktree'] : withJob ? ['--root', '--job'] : ['--root']
+    const { options, rest } = parseArgs(args, names)
     if (rest.length > 0) throw new Failure(USAGE)
     const root = resolve(options[0])
     if (withJob && !isJobId(options[1])) throw new Failure('--job is not a job id')
+    const worktreeName = withWorktree ? options[2] : undefined
+    if (worktreeName !== undefined && !isWorktreeName(worktreeName))
+      throw new Failure('--worktree is not a worktree folder name')
     await check(root)
-    if (withJob) refuseNestedRepos(worktreeOf(root, options[1]))
+    if (withJob) refuseNestedRepos(worktreeOf(root, worktreeName ?? options[1]))
     return 0
   }
   if (name === 'run') {
-    const { options, rest } = parseArgs(args, ['--root', '--job'])
+    const withWorktree = flagsOf(args).includes('--worktree')
+    const names = withWorktree ? ['--root', '--job', '--worktree'] : ['--root', '--job']
+    const { options, rest } = parseArgs(args, names)
     if (rest.length !== 1 || rest[0].trim() === '') throw new Failure(USAGE)
-    return run(resolve(options[0]), options[1], rest[0])
+    const worktreeName = withWorktree ? options[2] : undefined
+    return run(resolve(options[0]), options[1], rest[0], worktreeName)
   }
   if (name === 'clean') {
     const { options, rest } = parseArgs(args, ['--job'])
