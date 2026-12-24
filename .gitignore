@@ -1,2 +1,8 @@
 node_modules/
 .DS_Store
+
+# Factory: job worktrees, session lock, external agent logs, local settings (river)
+.worktrees/
+.river/factory/.lock
+.river/factory/jobs/*/logs/
+.river/local.json
