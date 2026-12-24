@@ -2,9 +2,9 @@
   "schema": 1,
   "name": "river",
   "source": "https://github.com/claudiobusatto/river.git",
-  "ref": "v0.3.0",
-  "version": "v0.3.0",
-  "commit": "a7c01d3ffe5a327ffd3920689e114ce24839bab8",
+  "ref": "v0.4.0",
+  "version": "v0.4.0",
+  "commit": "77210784d1412deffa7b10a30d06bcf938ddc1d7",
   "harnesses": [
     "claude",
     "opencode"
@@ -25,9 +25,9 @@
     ".claude/agents/ux-reviewer.md": "288103dde62e495bd440b970ad6a3d35b1c524195aa9b08492fb23172c6f352b",
     ".claude/agents/verifier.md": "88a2d61710b1049d8630653097ff38f54ef2fe66d4565899f894687728114020",
     ".claude/skills/factory/factory.schema.json": "1f6da0141a976eae6490be07af2ab240df5bc3fc997eac3acd044c5f4cbe079a",
-    ".claude/skills/factory/scripts/factory.cjs": "ed3735e960c1ee4bcbefe7db9843760e07caf91e653d92e8a2d9fe1b183bf9b0",
-    ".claude/skills/factory/scripts/sandbox.cjs": "5f362b5c0e07f0591be2eb09cc9828055293f6e243690de0446a9798be279e19",
-    ".claude/skills/factory/SKILL.md": "77c0ba9628f7fca3776e32fbc7c5cb499fce6625fa730c5c3d5f5e4325c83345",
+    ".claude/skills/factory/scripts/factory.cjs": "6a5177d64a26730ddea775e4cd21fd0bc880210e9861bc3a0215e031dbd57e04",
+    ".claude/skills/factory/scripts/sandbox.cjs": "3f17be5184dfcfb2f3456359149bd4213906c8c1aa585e33b6ef2e6e20024f92",
+    ".claude/skills/factory/SKILL.md": "dbeb68b114beb267fd61bc055245d48441f34333f5a7e2e908271951b05c15bc",
     ".claude/skills/factory/templates/factory.yml": "c934f928503ebfc16130f61dbe6d3fa92c117c14017b8f3e48f7e1b3ef0a3579",
     ".opencode/agents/approver.md": "06410ba41446780932db92f578c06c98a56dc7a2779571fdd7353f6dde973853",
     ".opencode/agents/builder.md": "1c329d2ba84ecdb4aa395310e3d3f557b7c07d15fc9c831a8e2493843f112575",
@@ -45,9 +45,9 @@
     ".opencode/agents/verifier.md": "ff520fcb57ed46e654b386fe6792e8c103ef9d29adc6ad7dbd84ae95aaf3f7d0",
     ".opencode/commands/factory.md": "2942f5b5f90d411bdbc29be2a926685315ba24c4d2dc1a575914d8f7487ca7dc",
     ".opencode/skills/factory/factory.schema.json": "1f6da0141a976eae6490be07af2ab240df5bc3fc997eac3acd044c5f4cbe079a",
-    ".opencode/skills/factory/scripts/factory.cjs": "ed3735e960c1ee4bcbefe7db9843760e07caf91e653d92e8a2d9fe1b183bf9b0",
-    ".opencode/skills/factory/scripts/sandbox.cjs": "5f362b5c0e07f0591be2eb09cc9828055293f6e243690de0446a9798be279e19",
-    ".opencode/skills/factory/SKILL.md": "778f9068a184c32de9a477fb5837dc06971b84825908df718af23a863072049d",
+    ".opencode/skills/factory/scripts/factory.cjs": "6a5177d64a26730ddea775e4cd21fd0bc880210e9861bc3a0215e031dbd57e04",
+    ".opencode/skills/factory/scripts/sandbox.cjs": "3f17be5184dfcfb2f3456359149bd4213906c8c1aa585e33b6ef2e6e20024f92",
+    ".opencode/skills/factory/SKILL.md": "a70357a3a1bda247e91522dc5e52422a6e99488c84120a6bdee1255779fe81d7",
     ".opencode/skills/factory/templates/factory.yml": "c934f928503ebfc16130f61dbe6d3fa92c117c14017b8f3e48f7e1b3ef0a3579"
   },
   "promoted": []

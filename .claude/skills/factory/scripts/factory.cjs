@@ -59,7 +59,7 @@ var require_identity = __commonJS({
     var NODE_TYPE = /* @__PURE__ */ Symbol.for("yaml.node.type");
     var isAlias3 = (node) => !!node && typeof node === "object" && node[NODE_TYPE] === ALIAS;
     var isDocument = (node) => !!node && typeof node === "object" && node[NODE_TYPE] === DOC;
-    var isMap4 = (node) => !!node && typeof node === "object" && node[NODE_TYPE] === MAP;
+    var isMap5 = (node) => !!node && typeof node === "object" && node[NODE_TYPE] === MAP;
     var isPair = (node) => !!node && typeof node === "object" && node[NODE_TYPE] === PAIR;
     var isScalar4 = (node) => !!node && typeof node === "object" && node[NODE_TYPE] === SCALAR;
     var isSeq4 = (node) => !!node && typeof node === "object" && node[NODE_TYPE] === SEQ;
@@ -95,7 +95,7 @@ var require_identity = __commonJS({
     exports2.isAlias = isAlias3;
     exports2.isCollection = isCollection;
     exports2.isDocument = isDocument;
-    exports2.isMap = isMap4;
+    exports2.isMap = isMap5;
     exports2.isNode = isNode;
     exports2.isPair = isPair;
     exports2.isScalar = isScalar4;
@@ -4207,9 +4207,9 @@ var require_resolve_flow_collection = __commonJS({
     var blockMsg = "Block collections are not allowed within flow collections";
     var isBlock = (token) => token && (token.type === "block-map" || token.type === "block-seq");
     function resolveFlowCollection({ composeNode, composeEmptyNode }, ctx, fc, onError, tag) {
-      const isMap4 = fc.start.source === "{";
-      const fcName = isMap4 ? "flow map" : "flow sequence";
-      const NodeClass = tag?.nodeClass ?? (isMap4 ? YAMLMap.YAMLMap : YAMLSeq2.YAMLSeq);
+      const isMap5 = fc.start.source === "{";
+      const fcName = isMap5 ? "flow map" : "flow sequence";
+      const NodeClass = tag?.nodeClass ?? (isMap5 ? YAMLMap.YAMLMap : YAMLSeq2.YAMLSeq);
       const coll = new NodeClass(ctx.schema);
       coll.flow = true;
       const atRoot = ctx.atRoot;
@@ -4245,7 +4245,7 @@ var require_resolve_flow_collection = __commonJS({
             offset = props.end;
             continue;
           }
-          if (!isMap4 && ctx.options.strict && utilContainsNewline.containsNewline(key))
+          if (!isMap5 && ctx.options.strict && utilContainsNewline.containsNewline(key))
             onError(
               key,
               // checked by containsNewline()
@@ -4285,7 +4285,7 @@ var require_resolve_flow_collection = __commonJS({
             }
           }
         }
-        if (!isMap4 && !sep && !props.found) {
+        if (!isMap5 && !sep && !props.found) {
           const valueNode = value ? composeNode(ctx, value, props, onError) : composeEmptyNode(ctx, props.end, sep, null, props, onError);
           coll.items.push(valueNode);
           offset = valueNode.range[2];
@@ -4308,7 +4308,7 @@ var require_resolve_flow_collection = __commonJS({
             startOnNewline: false
           });
           if (valueProps.found) {
-            if (!isMap4 && !props.found && ctx.options.strict) {
+            if (!isMap5 && !props.found && ctx.options.strict) {
               if (sep)
                 for (const st of sep) {
                   if (st === valueProps.found)
@@ -4340,7 +4340,7 @@ var require_resolve_flow_collection = __commonJS({
           const pair = new Pair2.Pair(keyNode, valueNode);
           if (ctx.options.keepSourceTokens)
             pair.srcToken = collItem;
-          if (isMap4) {
+          if (isMap5) {
             const map = coll;
             if (utilMapIncludes.mapIncludes(ctx, map.items, keyNode))
               onError(keyStart, "DUPLICATE_KEY", "Map keys must be unique");
@@ -4356,7 +4356,7 @@ var require_resolve_flow_collection = __commonJS({
           offset = valueNode ? valueNode.range[2] : valueProps.end;
         }
       }
-      const expectedEnd = isMap4 ? "}" : "]";
+      const expectedEnd = isMap5 ? "}" : "]";
       const [ce, ...ee] = fc.end;
       let cePos = offset;
       if (ce?.source === expectedEnd)
@@ -4462,7 +4462,7 @@ var require_resolve_block_scalar = __commonJS({
       if (!header)
         return { value: "", type: null, comment: "", range: [start, start, start] };
       const type = header.mode === ">" ? Scalar2.Scalar.BLOCK_FOLDED : Scalar2.Scalar.BLOCK_LITERAL;
-      const lines = scalar.source ? splitLines(scalar.source) : [];
+      const lines = scalar.source ? splitLines2(scalar.source) : [];
       let chompStart = lines.length;
       for (let i = lines.length - 1; i >= 0; --i) {
         const content = lines[i][1];
@@ -4620,7 +4620,7 @@ var require_resolve_block_scalar = __commonJS({
       }
       return { mode, indent, chomp, comment, length };
     }
-    function splitLines(source) {
+    function splitLines2(source) {
       const split = source.split(/\n( *)/);
       const first = split[0];
       const m = first.match(/^( *)/);
@@ -7257,7 +7257,7 @@ var require_public_api = __commonJS({
         return docs;
       return Object.assign([], { empty: true }, composer$1.streamInfo());
     }
-    function parseDocument2(source, options = {}) {
+    function parseDocument3(source, options = {}) {
       const { lineCounter: lineCounter2, prettyErrors } = parseOptions(options);
       const parser$1 = new parser.Parser(lineCounter2?.addNewLine);
       const composer$1 = new composer.Composer(options);
@@ -7283,7 +7283,7 @@ var require_public_api = __commonJS({
       } else if (options === void 0 && reviver && typeof reviver === "object") {
         options = reviver;
       }
-      const doc = parseDocument2(src, options);
+      const doc = parseDocument3(src, options);
       if (!doc)
         return null;
       doc.warnings.forEach((warning) => log.warn(doc.options.logLevel, warning));
@@ -7319,7 +7319,7 @@ var require_public_api = __commonJS({
     }
     exports2.parse = parse2;
     exports2.parseAllDocuments = parseAllDocuments3;
-    exports2.parseDocument = parseDocument2;
+    exports2.parseDocument = parseDocument3;
     exports2.stringify = stringify2;
   }
 });
@@ -7378,7 +7378,7 @@ var require_dist = __commonJS({
 
 // scripts/factory-cli.ts
 var import_node_crypto = require("node:crypto");
-var import_node_fs7 = require("node:fs");
+var import_node_fs8 = require("node:fs");
 var import_node_module = require("node:module");
 var import_node_os = require("node:os");
 var import_node_path6 = require("node:path");
@@ -7426,6 +7426,9 @@ function defaultPaths(dir = DEFAULT_DIR) {
   };
 }
 var DEFAULT_PATHS = defaultPaths();
+function intakesDir(paths2) {
+  return paths2.dir === "." ? "intakes" : `${paths2.dir}/intakes`;
+}
 var ABSOLUTE = /^([/\\]|[A-Za-z]:)/;
 function cleanPath(value, allowDot) {
   if (typeof value !== "string") return void 0;
@@ -7720,6 +7723,7 @@ function protectedPaths(paths2 = DEFAULT_PATHS) {
     `${paths2.workers}/`,
     `${paths2.stages}/`,
     `${paths2.scenarios}/`,
+    `${intakesDir(paths2)}/`,
     `${paths2.scorers}/`,
     CI_DESCRIPTION
   ];
@@ -7730,7 +7734,7 @@ function isProtectedPath(path, paths2 = DEFAULT_PATHS) {
   if (p.startsWith(".claude/") || p.startsWith(".opencode/")) return true;
   if (p === paths2.settings || p === paths2.constitution || p === paths2.learnings) return true;
   if (p === paths2.factoryYaml) return true;
-  for (const folder of [paths2.workers, paths2.stages, paths2.scenarios, paths2.scorers])
+  for (const folder of [paths2.workers, paths2.stages, intakesDir(paths2), paths2.scenarios, paths2.scorers])
     if (p === folder || p.startsWith(`${folder}/`)) return true;
   return CI.test(p);
 }
@@ -11818,16 +11822,268 @@ function workerPrompt(factory, name) {
   return { text: promptWithContract(worker2.prompt, kind, name) };
 }
 
+// src/intake.ts
+var import_node_fs4 = require("node:fs");
+var import_yaml4 = __toESM(require_dist());
+
+// src/backlog.ts
+var ITEM = /^- \[( |x|X)\] (.*)$/;
+var JOB_SUFFIX = /\s*→\s*(\S+)\s*$/;
+var HEADING = /^#{1,6}\s/;
+var IDEAS_HEADING = /^## ideas\s*$/i;
+var isIdeasHeading = (line) => IDEAS_HEADING.test(line);
+function parseBacklog(text) {
+  const lines = text.split(/\r?\n/);
+  const items = [];
+  let current;
+  let inIdeas = false;
+  lines.forEach((line, i) => {
+    if (HEADING.test(line)) inIdeas = isIdeasHeading(line);
+    const m = ITEM.exec(line);
+    if (m) {
+      const done = m[1] !== " ";
+      let body = m[2];
+      let jobId;
+      const suffix = JOB_SUFFIX.exec(body);
+      if (done && suffix) {
+        jobId = suffix[1];
+        body = body.slice(0, suffix.index);
+      }
+      current = { done, text: body, jobId, details: [], line: i, idea: inIdeas };
+      items.push(current);
+    } else if (current && /^\s+\S/.test(line)) {
+      current.details.push(line.trim().replace(/^- /, ""));
+    } else if (line.trim() !== "") {
+      current = void 0;
+    }
+  });
+  return items;
+}
+function cleanDetails(details) {
+  return details.map((d) => d.replace(/[\r\u0085\u2028\u2029]/g, " ").trim()).filter(Boolean);
+}
+function itemBlock(idea, details) {
+  const title = idea.replace(/\s+/g, " ").trim();
+  if (!title) throw new Error("The idea is empty.");
+  return [`- [ ] ${title}`, ...cleanDetails(details).map((d) => `  - ${d}`)];
+}
+function appendItem(text, idea, details = []) {
+  const block = itemBlock(idea, details);
+  const lines = text.split(/\r?\n/);
+  const refined = parseBacklog(text).filter((i) => !i.idea);
+  if (refined.length === 0) {
+    const heading = lines.findIndex(isIdeasHeading);
+    if (heading >= 0) {
+      lines.splice(heading, 0, ...block, "");
+      return lines.join("\n");
+    }
+    const body = text.replace(/\s*$/, "");
+    return (body ? body + "\n\n" : "") + block.join("\n") + "\n";
+  }
+  const last = refined[refined.length - 1];
+  let end = last.line + 1;
+  while (end < lines.length && /^\s+\S/.test(lines[end])) end++;
+  lines.splice(end, 0, ...block);
+  let out = lines.join("\n");
+  if (!out.endsWith("\n")) out += "\n";
+  return out;
+}
+function splitLines(text) {
+  const eol = text.includes("\r\n") ? "\r\n" : "\n";
+  return { lines: text.split("\n").map((l) => l.replace(/\r$/, "")), eol };
+}
+function blockEnd(lines, start) {
+  let end = start + 1;
+  while (end < lines.length && /^\s+\S/.test(lines[end])) end++;
+  return end;
+}
+function addToIdeas(text, block) {
+  const { lines, eol } = splitLines(text);
+  let heading = -1;
+  lines.forEach((l, i) => {
+    if (isIdeasHeading(l)) heading = i;
+  });
+  if (heading < 0) {
+    const body = text.replace(/\s*$/, "");
+    return (body ? body + eol + eol : "") + ["## Ideas", "", ...block].join(eol) + eol;
+  }
+  const own = parseBacklog(text).filter((i) => i.idea && i.line > heading);
+  const insert = [...block];
+  let at;
+  if (own.length) {
+    at = blockEnd(lines, own[own.length - 1].line);
+  } else {
+    at = heading + 1;
+    const last = lines.length - 1;
+    if (at < last && lines[at].trim() === "") at++;
+    else insert.unshift("");
+  }
+  if (at < lines.length && lines[at].trim() !== "" && !own.length) insert.push("");
+  lines.splice(at, 0, ...insert);
+  if (lines[lines.length - 1] !== "") lines.push("");
+  return lines.join(eol);
+}
+function appendIdea(text, idea, details = []) {
+  return addToIdeas(text, itemBlock(idea, details));
+}
+
+// src/intake.ts
+var INTAKE_FILE = "intake.md";
+var INTAKE_KEYS = ["schedule", "to", "model", "maxItems", "enabled"];
+var INTAKE_TARGETS = ["ideas", "ready"];
+var DEFAULT_INTAKE_ITEMS = 5;
+var MAX_INTAKE_ITEMS = 20;
+var NAME = /^[a-z0-9][a-z0-9-]{0,39}$/;
+var isIntakeName = (v) => typeof v === "string" && NAME.test(v);
+var INTAKE_NAME_PROBLEM = "must be lower-case letters, digits and dashes, at most 40 characters";
+function intakeFile(paths2, name) {
+  return `${intakesDir(paths2)}/${name}/${INTAKE_FILE}`;
+}
+var SCHEDULE_PROBLEM = 'must be a cron expression with five fields (minute hour day month weekday), such as "0 10 * * *"';
+function cronField(text, min, max) {
+  const out = /* @__PURE__ */ new Set();
+  for (const part of text.split(",")) {
+    const m = /^(\*|(\d{1,2})(?:-(\d{1,2}))?)(?:\/(\d{1,2}))?$/.exec(part);
+    if (!m) return void 0;
+    const step = m[4] === void 0 ? 1 : Number(m[4]);
+    const from = m[1] === "*" ? min : Number(m[2]);
+    const to = m[1] === "*" || m[3] === void 0 && m[4] !== void 0 ? max : Number(m[3] ?? m[2]);
+    if (step < 1 || from < min || to > max || from > to) return void 0;
+    for (let v = from; v <= to; v += step) out.add(v);
+  }
+  return out;
+}
+function parseSchedule(text) {
+  if (typeof text !== "string") return void 0;
+  const fields = text.trim().split(/\s+/);
+  if (fields.length !== 5) return void 0;
+  const minutes = cronField(fields[0], 0, 59);
+  const hours = cronField(fields[1], 0, 23);
+  const days = cronField(fields[2], 1, 31);
+  const months = cronField(fields[3], 1, 12);
+  const weekdays = cronField(fields[4], 0, 7);
+  if (!minutes || !hours || !days || !months || !weekdays) return void 0;
+  if (weekdays.has(7)) weekdays.add(0);
+  const sorted = (set) => [...set].sort((a, b) => a - b);
+  return {
+    minutes: sorted(minutes),
+    hours: sorted(hours),
+    days,
+    months,
+    weekdays,
+    eitherDay: !fields[2].startsWith("*") && !fields[4].startsWith("*")
+  };
+}
+var MAX_DAYS = 366 * 8 + 1;
+function checkIntake(name, data, prompt) {
+  const problems = [];
+  if (!isIntakeName(name)) problems.push(`the name ${INTAKE_NAME_PROBLEM}`);
+  for (const key of Object.keys(data)) {
+    if (!INTAKE_KEYS.includes(key)) {
+      problems.push(`${JSON.stringify(key)} is not a known key (known: ${INTAKE_KEYS.join(", ")})`);
+    }
+  }
+  if (!parseSchedule(data.schedule)) problems.push(`schedule ${SCHEDULE_PROBLEM}`);
+  const to = data.to ?? "ideas";
+  if (!INTAKE_TARGETS.includes(to)) problems.push("to must be ideas or ready");
+  if (data.model !== void 0 && !isValidModel(data.model)) problems.push(`model ${MODEL_PROBLEM}`);
+  const maxItems = data.maxItems ?? DEFAULT_INTAKE_ITEMS;
+  if (!Number.isInteger(maxItems) || maxItems < 1 || maxItems > MAX_INTAKE_ITEMS) {
+    problems.push(`maxItems must be an integer from 1 to ${MAX_INTAKE_ITEMS}`);
+  }
+  const enabled = data.enabled ?? true;
+  if (typeof enabled !== "boolean") problems.push("enabled must be true or false");
+  if (prompt.trim() === "") problems.push("has no prompt: write what to look for below the frontmatter");
+  if (problems.length > 0) return { problems };
+  return {
+    problems,
+    intake: {
+      name,
+      schedule: data.schedule.trim().replace(/\s+/g, " "),
+      to,
+      ...data.model !== void 0 ? { model: data.model.trim() } : {},
+      maxItems,
+      enabled,
+      prompt: prompt.trim()
+    }
+  };
+}
+var isRecord4 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+function parseIntake(name, text) {
+  const parts = splitFrontmatter(text.replace(/^\uFEFF/, ""));
+  if (!parts) return { problems: ["has a frontmatter that is never closed: add a second --- line after its keys"] };
+  let data;
+  try {
+    const doc = (0, import_yaml4.parseDocument)(parts.frontmatter ?? "", { logLevel: "silent" });
+    if (doc.errors[0]) return { problems: [`the frontmatter is not valid YAML (${doc.errors[0].code})`] };
+    data = doc.toJS({ maxAliasCount: 0 }) ?? {};
+  } catch {
+    return { problems: ["the frontmatter is not valid YAML"] };
+  }
+  if (!isRecord4(data)) return { problems: ["the frontmatter must be a mapping of keys"] };
+  return checkIntake(name, data, parts.body);
+}
+function readIntake(root2, paths2, name) {
+  if (!isIntakeName(name)) return void 0;
+  const file = intakeFile(paths2, name);
+  const folder = `${intakesDir(paths2)}/${name}`;
+  try {
+    for (const path of [intakesDir(paths2), folder, file]) {
+      const stat2 = (0, import_node_fs4.lstatSync)(absPath(root2, path), { throwIfNoEntry: false });
+      if (!stat2) return void 0;
+      if (stat2.isSymbolicLink()) return { name, file, problems: ["is a symbolic link, which is not followed"] };
+    }
+    const text = (0, import_node_fs4.readFileSync)(absPath(root2, file), "utf8");
+    return { name, file, text, ...parseIntake(name, text) };
+  } catch (e) {
+    return { name, file, problems: [`could not be read (${e.code ?? "error"})`] };
+  }
+}
+var MAX_TITLE = 200;
+var MAX_DETAILS = 20;
+var MAX_DETAIL = 1e3;
+var RESERVED = /^(mission|feature|after|intake|screenshot)\s*:/i;
+var oneLine = (text) => text.replace(/[\s\u0085\u2028\u2029]+/g, " ").trim();
+var titleKey = (text) => oneLine(text).toLowerCase();
+function addIntakeItems(backlog, intake, raw) {
+  const items = isRecord4(raw) ? raw.items : void 0;
+  if (!Array.isArray(items)) return { error: 'expected {"items": [{"title": "...", "details": ["..."]}]}' };
+  const known = new Set(parseBacklog(backlog).map((i) => titleKey(i.text)));
+  const out = { text: backlog, added: [], skipped: [] };
+  for (const item of items) {
+    const title = isRecord4(item) && typeof item.title === "string" ? oneLine(item.title.replace(/→/g, "->")) : "";
+    const rawDetails = isRecord4(item) ? item.details ?? [] : void 0;
+    if (title === "" || title.length > MAX_TITLE || !Array.isArray(rawDetails) || rawDetails.some((d) => typeof d !== "string")) {
+      out.skipped.push({ title: title.slice(0, MAX_TITLE), reason: "invalid" });
+      continue;
+    }
+    if (known.has(titleKey(title))) {
+      out.skipped.push({ title, reason: "duplicate" });
+      continue;
+    }
+    if (out.added.length >= intake.maxItems) {
+      out.skipped.push({ title, reason: "limit" });
+      continue;
+    }
+    const details = rawDetails.map((d) => oneLine(d).replace(/^[-*]\s+/, "").slice(0, MAX_DETAIL)).filter((d) => d !== "" && !RESERVED.test(d)).slice(0, MAX_DETAILS);
+    const add = intake.to === "ready" ? appendItem : appendIdea;
+    out.text = add(out.text, title, [...details, `intake: ${intake.name}`]);
+    out.added.push(title);
+    known.add(titleKey(title));
+  }
+  return out;
+}
+
 // src/migrate.ts
-var import_node_fs5 = require("node:fs");
+var import_node_fs6 = require("node:fs");
 var import_node_path4 = require("node:path");
 var import_node_util = require("node:util");
-var import_yaml5 = __toESM(require_dist());
+var import_yaml6 = __toESM(require_dist());
 
 // src/factorywriter.ts
-var import_node_fs4 = require("node:fs");
+var import_node_fs5 = require("node:fs");
 var import_node_path3 = require("node:path");
-var import_yaml4 = __toESM(require_dist());
+var import_yaml5 = __toESM(require_dist());
 var codeOf = (e) => {
   const code = e?.code;
   return typeof code === "string" ? ` (${code})` : "";
@@ -11838,16 +12094,16 @@ function saveFiles(root2, files, onlyNew = false) {
     try {
       makeFolders(root2, (0, import_node_path3.dirname)(file), undo);
       const path = (0, import_node_path3.join)(root2, file);
-      const stat2 = (0, import_node_fs4.lstatSync)(path, { throwIfNoEntry: false });
+      const stat2 = (0, import_node_fs5.lstatSync)(path, { throwIfNoEntry: false });
       if (stat2 && !stat2.isFile()) throw new Error("not a plain file");
-      const old = stat2 && !onlyNew ? (0, import_node_fs4.readFileSync)(path) : void 0;
-      const flags = old ? import_node_fs4.constants.O_WRONLY | import_node_fs4.constants.O_TRUNC | (import_node_fs4.constants.O_NOFOLLOW ?? 0) : import_node_fs4.constants.O_WRONLY | import_node_fs4.constants.O_CREAT | import_node_fs4.constants.O_EXCL;
-      const fd = (0, import_node_fs4.openSync)(path, flags, 438);
-      undo.push(() => old ? (0, import_node_fs4.writeFileSync)(path, old) : (0, import_node_fs4.rmSync)(path, { force: true }));
+      const old = stat2 && !onlyNew ? (0, import_node_fs5.readFileSync)(path) : void 0;
+      const flags = old ? import_node_fs5.constants.O_WRONLY | import_node_fs5.constants.O_TRUNC | (import_node_fs5.constants.O_NOFOLLOW ?? 0) : import_node_fs5.constants.O_WRONLY | import_node_fs5.constants.O_CREAT | import_node_fs5.constants.O_EXCL;
+      const fd = (0, import_node_fs5.openSync)(path, flags, 438);
+      undo.push(() => old ? (0, import_node_fs5.writeFileSync)(path, old) : (0, import_node_fs5.rmSync)(path, { force: true }));
       try {
-        (0, import_node_fs4.writeFileSync)(fd, text);
+        (0, import_node_fs5.writeFileSync)(fd, text);
       } finally {
-        (0, import_node_fs4.closeSync)(fd);
+        (0, import_node_fs5.closeSync)(fd);
       }
     } catch (e) {
       const end = undoAll(undo) ? "Nothing was saved." : "A file before it could not be put back: check git diff.";
@@ -11860,12 +12116,12 @@ function makeFolders(root2, folder, undo) {
   let path = root2;
   for (const name of folder.split("/")) {
     path = (0, import_node_path3.join)(path, name);
-    const stat2 = (0, import_node_fs4.lstatSync)(path, { throwIfNoEntry: false });
+    const stat2 = (0, import_node_fs5.lstatSync)(path, { throwIfNoEntry: false });
     if (stat2?.isDirectory()) continue;
     if (stat2) throw new Error("not a plain folder");
-    (0, import_node_fs4.mkdirSync)(path);
+    (0, import_node_fs5.mkdirSync)(path);
     const made = path;
-    undo.push(() => (0, import_node_fs4.rmdirSync)(made));
+    undo.push(() => (0, import_node_fs5.rmdirSync)(made));
   }
 }
 function undoAll(undo) {
@@ -11920,7 +12176,7 @@ function planMigration(name, settingsText, paths2 = DEFAULT_PATHS) {
     ...checks.checks ? { checks: checks.checks } : {},
     ...rest
   };
-  const print = (keys, from) => (0, import_yaml5.stringify)(Object.fromEntries(keys.filter((k) => from[k] !== void 0).map((k) => [k, from[k]])), { lineWidth: 0 });
+  const print = (keys, from) => (0, import_yaml6.stringify)(Object.fromEntries(keys.filter((k) => from[k] !== void 0).map((k) => [k, from[k]])), { lineWidth: 0 });
   const files = [];
   const workers = [];
   for (const role of ROLES) {
@@ -11948,20 +12204,20 @@ function migrate(root2, paths2 = DEFAULT_PATHS) {
   const link = "is a symbolic link, which is not followed";
   let settingsText;
   try {
-    const stat2 = (file) => (0, import_node_fs5.lstatSync)((0, import_node_path4.join)(root2, ...file.split("/")), { throwIfNoEntry: false });
+    const stat2 = (file) => (0, import_node_fs6.lstatSync)((0, import_node_path4.join)(root2, ...file.split("/")), { throwIfNoEntry: false });
     if (stat2(paths2.dir)?.isSymbolicLink()) return refuse(paths2.dir, link);
     if (stat2(paths2.factoryYaml)) return refuse(paths2.factoryYaml, "already exists, and is never overwritten");
     const workers = stat2(paths2.workers);
     if (workers?.isSymbolicLink()) return refuse(paths2.workers, link);
     if (workers && !workers.isDirectory()) return refuse(paths2.workers, "is not a folder");
-    const entries = workers ? (0, import_node_fs5.readdirSync)(absPath(root2, paths2.workers), { withFileTypes: true }) : [];
+    const entries = workers ? (0, import_node_fs6.readdirSync)(absPath(root2, paths2.workers), { withFileTypes: true }) : [];
     if (entries.some((e) => !e.name.startsWith(".") && (e.isDirectory() || e.isSymbolicLink())))
       return refuse(paths2.workers, "already has a worker folder");
     const settings = stat2(paths2.settings);
     if (!settings) return refuse(paths2.settings, "does not exist, so there is nothing to migrate");
     if (settings.isSymbolicLink()) return refuse(paths2.settings, link);
     if (!settings.isFile()) return refuse(paths2.settings, "is not a file");
-    settingsText = (0, import_node_fs5.readFileSync)(absPath(root2, paths2.settings), "utf8");
+    settingsText = (0, import_node_fs6.readFileSync)(absPath(root2, paths2.settings), "utf8");
   } catch (e) {
     const code = e.code;
     return refuse(paths2.settings, `the factory folder could not be read${code ? ` (${code})` : ""}`);
@@ -11973,7 +12229,7 @@ function migrate(root2, paths2 = DEFAULT_PATHS) {
 }
 
 // src/planfile.ts
-var import_node_fs6 = require("node:fs");
+var import_node_fs7 = require("node:fs");
 var import_node_path5 = require("node:path");
 
 // src/stageplan.ts
@@ -12656,7 +12912,7 @@ var JOB_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
 var isSafeJobId = (id) => JOB_ID.test(id) && !id.includes("..");
 var relative = (id, paths2 = DEFAULT_PATHS) => `${paths2.jobs}/${id}/${PLAN_FILE}`;
 function stat(path) {
-  return (0, import_node_fs6.lstatSync)(path, { throwIfNoEntry: false });
+  return (0, import_node_fs7.lstatSync)(path, { throwIfNoEntry: false });
 }
 function jobFolder(root2, id, paths2 = DEFAULT_PATHS) {
   if (!isSafeJobId(id)) return { error: "Bad job id" };
@@ -12681,12 +12937,12 @@ function readPlanText(dir, id, paths2 = DEFAULT_PATHS) {
     const s = stat(file);
     if (!s) return {};
     if (s.isSymbolicLink() || !s.isFile()) return { error: `${shown} is not a plain file` };
-    const fd = (0, import_node_fs6.openSync)(file, import_node_fs6.constants.O_RDONLY | (import_node_fs6.constants.O_NOFOLLOW ?? 0));
+    const fd = (0, import_node_fs7.openSync)(file, import_node_fs7.constants.O_RDONLY | (import_node_fs7.constants.O_NOFOLLOW ?? 0));
     try {
-      if (!(0, import_node_fs6.fstatSync)(fd).isFile()) return { error: `${shown} is not a plain file` };
-      return { text: (0, import_node_fs6.readFileSync)(fd, "utf8") };
+      if (!(0, import_node_fs7.fstatSync)(fd).isFile()) return { error: `${shown} is not a plain file` };
+      return { text: (0, import_node_fs7.readFileSync)(fd, "utf8") };
     } finally {
-      (0, import_node_fs6.closeSync)(fd);
+      (0, import_node_fs7.closeSync)(fd);
     }
   } catch (e) {
     return { error: `${shown} could not be read (${e.code ?? "unknown error"})` };
@@ -12702,7 +12958,7 @@ function currentPlan(root2, paths2 = DEFAULT_PATHS) {
   try {
     const s = stat(absPath(root2, paths2.settings));
     if (s?.isSymbolicLink() || s && !s.isFile()) return { errors: [`${paths2.settings} is not a plain file`] };
-    text = s ? (0, import_node_fs6.readFileSync)(absPath(root2, paths2.settings), "utf8") : void 0;
+    text = s ? (0, import_node_fs7.readFileSync)(absPath(root2, paths2.settings), "utf8") : void 0;
   } catch (e) {
     return { errors: [`${paths2.settings} could not be read (${e.code ?? "unknown error"})`] };
   }
@@ -12726,12 +12982,12 @@ function savePlan(root2, id, paths2 = DEFAULT_PATHS) {
   const current = currentPlan(root2, paths2);
   if ("errors" in current) return current;
   try {
-    const fd = (0, import_node_fs6.openSync)(file, import_node_fs6.constants.O_WRONLY | import_node_fs6.constants.O_CREAT | import_node_fs6.constants.O_EXCL | (import_node_fs6.constants.O_NOFOLLOW ?? 0), 420);
+    const fd = (0, import_node_fs7.openSync)(file, import_node_fs7.constants.O_WRONLY | import_node_fs7.constants.O_CREAT | import_node_fs7.constants.O_EXCL | (import_node_fs7.constants.O_NOFOLLOW ?? 0), 420);
     try {
-      (0, import_node_fs6.writeSync)(fd, `${JSON.stringify(current.plan, null, 2)}
+      (0, import_node_fs7.writeSync)(fd, `${JSON.stringify(current.plan, null, 2)}
 `);
     } finally {
-      (0, import_node_fs6.closeSync)(fd);
+      (0, import_node_fs7.closeSync)(fd);
     }
   } catch (e) {
     const code = e.code;
@@ -12797,6 +13053,10 @@ Commands:
   record-score <job id> <scorer> [root]  validate the scorer's result file and rewrite it as canonical JSON with the
                          scorer version; prints {ok, label, score, version} or {ok:false, problems} and writes nothing
   score-error <job id> <scorer> [root]  record an error result for a malformed or missing result file as JSON
+  intake <name> [root]   check factory/intakes/<name>/intake.md and print it as one JSON object
+                         {name, schedule, to, maxItems, enabled, prompt, model?}. Exit 1 with the problems when not valid
+  intake-add <name> [root]  read {"items": [{"title", "details"}]} on stdin and add them to the backlog, in Ideas or in the
+                         queue as the intake says; prints {added, skipped}. The caller holds the factory lock
   paths [root]           print the resolved factory paths (factory.factoryDir and factory.paths) as JSON
 
 The repo root is the current directory when left out. Paths are configured in .vscode/settings.json
@@ -12809,7 +13069,7 @@ if (command === "prompt" && flagAt !== -1) {
   jobFlag = args[flagAt + 1];
   args.splice(flagAt, jobFlag === void 0 ? 1 : 2);
 }
-var firstIsName = command === "prompt" || command === "save-plan" || command === "job-plan" || command === "next" || command === "findings" || command === "risk" || command === "retro-due" || command === "learn" || command === "ui-report" || command === "score-plan" || command === "record-score" || command === "score-error";
+var firstIsName = command === "prompt" || command === "intake" || command === "intake-add" || command === "save-plan" || command === "job-plan" || command === "next" || command === "findings" || command === "risk" || command === "retro-due" || command === "learn" || command === "ui-report" || command === "score-plan" || command === "record-score" || command === "score-error";
 var [worker, ...afterWorker] = firstIsName ? args : [void 0, ...args];
 var secondName = command === "retro-due" || command === "record-score" || command === "score-error" ? afterWorker[0] : void 0;
 var [root = ".", ...extra] = command === "retro-due" || command === "record-score" || command === "score-error" ? afterWorker.slice(1) : afterWorker;
@@ -12837,6 +13097,8 @@ else if (command === "retro-due" && worker !== void 0 && retroStage !== void 0) 
 else if (command === "learn" && worker !== void 0) runLearn(worker);
 else if (command === "ui-report" && worker !== void 0) runUiReport(worker);
 else if (command === "migrate") runMigrate();
+else if (command === "intake" && worker !== void 0) runIntake(worker);
+else if (command === "intake-add" && worker !== void 0) runIntakeAdd(worker);
 else if (command === "scenarios") runScenarios();
 else if (command === "scorers") runScorers();
 else if (command === "score-plan" && worker !== void 0) runScorePlan(worker);
@@ -12846,6 +13108,36 @@ else usage();
 function runPaths() {
   for (const problem of layout.problems) note(problem);
   console.log(JSON.stringify(paths, null, 2));
+}
+function intakeAt(name) {
+  const found = readIntake(root, paths, name);
+  if (found?.intake) return found.intake;
+  process.exitCode = 1;
+  if (!isIntakeName(name)) console.error(`intake ${JSON.stringify(name)}: the name ${INTAKE_NAME_PROBLEM}`);
+  else if (!found) console.error(`${intakeFile(paths, name)} does not exist`);
+  else for (const problem of found.problems) console.error(`${found.file}: ${problem}`);
+  return void 0;
+}
+function runIntake(name) {
+  const intake = intakeAt(name);
+  if (intake) console.log(JSON.stringify(intake, null, 2));
+}
+function runIntakeAdd(name) {
+  const intake = intakeAt(name);
+  if (!intake) return;
+  const file = absPath(root, paths.backlog);
+  try {
+    const stat2 = (0, import_node_fs8.lstatSync)(file, { throwIfNoEntry: false });
+    if (stat2 && !stat2.isFile()) throw new Error(`${paths.backlog} is not a plain file`);
+    const old = stat2 ? (0, import_node_fs8.readFileSync)(file, "utf8") : "# Backlog\n";
+    const result = addIntakeItems(old, intake, JSON.parse((0, import_node_fs8.readFileSync)(0, "utf8")));
+    if ("error" in result) throw new Error(result.error);
+    if (result.added.length > 0) (0, import_node_fs8.writeFileSync)(file, result.text);
+    console.log(JSON.stringify({ added: result.added, skipped: result.skipped }, null, 2));
+  } catch (e) {
+    console.error(`intake-add: ${e instanceof Error ? e.message : String(e)}`);
+    process.exitCode = 1;
+  }
 }
 function usage() {
   console.error(USAGE);
@@ -12914,7 +13206,7 @@ function runNext(job) {
   if ("errors" in planned) return fail(planned.errors);
   let facts;
   try {
-    facts = JSON.parse((0, import_node_fs7.readFileSync)(0, "utf8"));
+    facts = JSON.parse((0, import_node_fs8.readFileSync)(0, "utf8"));
   } catch {
     return fail(["facts on stdin are not valid JSON"]);
   }
@@ -12937,17 +13229,17 @@ function runScenarios() {
   const files = [];
   const dir = absPath(root, paths.scenarios);
   try {
-    for (const name of (0, import_node_fs7.readdirSync)(dir).sort()) {
+    for (const name of (0, import_node_fs8.readdirSync)(dir).sort()) {
       if (!name.endsWith(".md")) continue;
       const file = (0, import_node_path6.join)(dir, name);
-      if (!(0, import_node_fs7.lstatSync)(file).isFile()) continue;
-      files.push({ slug: name.slice(0, -".md".length), text: (0, import_node_fs7.readFileSync)(file, "utf8") });
+      if (!(0, import_node_fs8.lstatSync)(file).isFile()) continue;
+      files.push({ slug: name.slice(0, -".md".length), text: (0, import_node_fs8.readFileSync)(file, "utf8") });
     }
   } catch {
   }
   let input = "";
   try {
-    input = (0, import_node_fs7.readFileSync)(0, "utf8");
+    input = (0, import_node_fs8.readFileSync)(0, "utf8");
   } catch {
     input = "";
   }
@@ -12967,7 +13259,7 @@ function readScorerSources() {
   const dir = absPath(root, paths.scorers);
   let info;
   try {
-    info = (0, import_node_fs7.lstatSync)(dir);
+    info = (0, import_node_fs8.lstatSync)(dir);
   } catch (error) {
     if (errorCode(error) === "ENOENT") return { sources, topProblems };
     return {
@@ -12983,7 +13275,7 @@ function readScorerSources() {
   }
   let names;
   try {
-    names = (0, import_node_fs7.readdirSync)(dir).sort();
+    names = (0, import_node_fs8.readdirSync)(dir).sort();
   } catch (error) {
     return {
       sources,
@@ -12995,7 +13287,7 @@ function readScorerSources() {
     const folder = (0, import_node_path6.join)(dir, name);
     let folderInfo;
     try {
-      folderInfo = (0, import_node_fs7.lstatSync)(folder);
+      folderInfo = (0, import_node_fs8.lstatSync)(folder);
     } catch {
       continue;
     }
@@ -13007,7 +13299,7 @@ function readScorerSources() {
     const file = (0, import_node_path6.join)(folder, "scorer.md");
     let fileInfo;
     try {
-      fileInfo = (0, import_node_fs7.lstatSync)(file);
+      fileInfo = (0, import_node_fs8.lstatSync)(file);
     } catch (error) {
       if (errorCode(error) === "ENOENT") sources.push({ name, text: void 0 });
       else sources.push({ name, text: void 0, problem: `${SCORER_UNREADABLE} (${errorCode(error)})` });
@@ -13022,7 +13314,7 @@ function readScorerSources() {
       continue;
     }
     try {
-      sources.push({ name, text: (0, import_node_fs7.readFileSync)(file, "utf8") });
+      sources.push({ name, text: (0, import_node_fs8.readFileSync)(file, "utf8") });
     } catch (error) {
       sources.push({ name, text: void 0, problem: `${SCORER_UNREADABLE} (${errorCode(error)})` });
     }
@@ -13062,7 +13354,7 @@ function jobArtifacts(id, jobDir) {
   const artifact = {};
   const isRegular = (rel) => {
     try {
-      return (0, import_node_fs7.lstatSync)((0, import_node_path6.join)(jobDir, rel)).isFile();
+      return (0, import_node_fs8.lstatSync)((0, import_node_path6.join)(jobDir, rel)).isFile();
     } catch {
       return false;
     }
@@ -13072,7 +13364,7 @@ function jobArtifacts(id, jobDir) {
   const rounds = [];
   let names = [];
   try {
-    names = (0, import_node_fs7.readdirSync)(jobDir).sort();
+    names = (0, import_node_fs8.readdirSync)(jobDir).sort();
   } catch {
     names = [];
   }
@@ -13081,7 +13373,7 @@ function jobArtifacts(id, jobDir) {
     if (!m) continue;
     const roundDir = (0, import_node_path6.join)(jobDir, name);
     try {
-      if (!(0, import_node_fs7.lstatSync)(roundDir).isDirectory()) continue;
+      if (!(0, import_node_fs8.lstatSync)(roundDir).isDirectory()) continue;
     } catch {
       continue;
     }
@@ -13094,7 +13386,7 @@ function jobArtifacts(id, jobDir) {
     const roundDir = (0, import_node_path6.join)(jobDir, name);
     let files = [];
     try {
-      files = (0, import_node_fs7.readdirSync)(roundDir).sort();
+      files = (0, import_node_fs8.readdirSync)(roundDir).sort();
     } catch {
       files = [];
     }
@@ -13154,7 +13446,7 @@ function loadScorerForCommand(name) {
   const dir = absPath(root, paths.scorers);
   let dirInfo;
   try {
-    dirInfo = (0, import_node_fs7.lstatSync)(dir);
+    dirInfo = (0, import_node_fs8.lstatSync)(dir);
   } catch (error) {
     console.error(`${paths.scorers}: ${SCORER_UNREADABLE} (${errorCode(error)})`);
     process.exitCode = 1;
@@ -13174,7 +13466,7 @@ function loadScorerForCommand(name) {
   const relFolder = `${paths.scorers}/${name}`;
   let folderInfo;
   try {
-    folderInfo = (0, import_node_fs7.lstatSync)(folder);
+    folderInfo = (0, import_node_fs8.lstatSync)(folder);
   } catch (error) {
     console.error(`${relFolder}: ${SCORER_UNREADABLE} (${errorCode(error)})`);
     process.exitCode = 1;
@@ -13194,7 +13486,7 @@ function loadScorerForCommand(name) {
   const rel = `${paths.scorers}/${name}/scorer.md`;
   let fileInfo;
   try {
-    fileInfo = (0, import_node_fs7.lstatSync)(file);
+    fileInfo = (0, import_node_fs8.lstatSync)(file);
   } catch (error) {
     console.error(`${rel}: ${SCORER_UNREADABLE} (${errorCode(error)})`);
     process.exitCode = 1;
@@ -13212,7 +13504,7 @@ function loadScorerForCommand(name) {
   }
   let text;
   try {
-    text = (0, import_node_fs7.readFileSync)(file, "utf8");
+    text = (0, import_node_fs8.readFileSync)(file, "utf8");
   } catch (error) {
     console.error(`${rel}: ${SCORER_UNREADABLE} (${errorCode(error)})`);
     process.exitCode = 1;
@@ -13232,7 +13524,7 @@ function scoresDirFor(jobDir, id, create) {
   const rel = `${paths.jobs}/${id}/scores`;
   let info;
   try {
-    info = (0, import_node_fs7.lstatSync)(scoresDir);
+    info = (0, import_node_fs8.lstatSync)(scoresDir);
   } catch (error) {
     if (errorCode(error) !== "ENOENT") {
       console.error(`${rel}: ${SCORER_UNREADABLE} (${errorCode(error)})`);
@@ -13241,8 +13533,8 @@ function scoresDirFor(jobDir, id, create) {
     }
     if (!create) return void 0;
     try {
-      (0, import_node_fs7.mkdirSync)(scoresDir);
-      info = (0, import_node_fs7.lstatSync)(scoresDir);
+      (0, import_node_fs8.mkdirSync)(scoresDir);
+      info = (0, import_node_fs8.lstatSync)(scoresDir);
     } catch (makeError) {
       console.error(`${rel}: could not be created (${errorCode(makeError)})`);
       process.exitCode = 1;
@@ -13262,11 +13554,11 @@ function scoresDirFor(jobDir, id, create) {
   return scoresDir;
 }
 function writeRegularNoFollow(file, text) {
-  const fd = (0, import_node_fs7.openSync)(file, import_node_fs7.constants.O_WRONLY | import_node_fs7.constants.O_CREAT | import_node_fs7.constants.O_TRUNC | (import_node_fs7.constants.O_NOFOLLOW ?? 0), 420);
+  const fd = (0, import_node_fs8.openSync)(file, import_node_fs8.constants.O_WRONLY | import_node_fs8.constants.O_CREAT | import_node_fs8.constants.O_TRUNC | (import_node_fs8.constants.O_NOFOLLOW ?? 0), 420);
   try {
-    (0, import_node_fs7.writeFileSync)(fd, text);
+    (0, import_node_fs8.writeFileSync)(fd, text);
   } finally {
-    (0, import_node_fs7.closeSync)(fd);
+    (0, import_node_fs8.closeSync)(fd);
   }
 }
 function runRecordScore(id, name) {
@@ -13282,7 +13574,7 @@ function runRecordScore(id, name) {
   if (scoresDir !== void 0) {
     let info;
     try {
-      info = (0, import_node_fs7.lstatSync)(resultPath);
+      info = (0, import_node_fs8.lstatSync)(resultPath);
     } catch {
       info = void 0;
     }
@@ -13298,7 +13590,7 @@ function runRecordScore(id, name) {
         return;
       }
       try {
-        text = (0, import_node_fs7.readFileSync)(resultPath, "utf8");
+        text = (0, import_node_fs8.readFileSync)(resultPath, "utf8");
       } catch (error) {
         console.error(`${rel}: ${SCORER_UNREADABLE} (${errorCode(error)})`);
         process.exitCode = 1;
@@ -13337,7 +13629,7 @@ function runScoreError(id, name) {
   const rel = `${paths.jobs}/${id}/scores/${name}.json`;
   let info;
   try {
-    info = (0, import_node_fs7.lstatSync)(resultPath);
+    info = (0, import_node_fs8.lstatSync)(resultPath);
   } catch {
     info = void 0;
   }
@@ -13355,7 +13647,7 @@ function runScoreError(id, name) {
     }
     let text;
     try {
-      text = (0, import_node_fs7.readFileSync)(resultPath, "utf8");
+      text = (0, import_node_fs8.readFileSync)(resultPath, "utf8");
     } catch {
       text = void 0;
     }
@@ -13389,7 +13681,7 @@ function runFindings(id) {
   const jobDir = absPath(root, relativeJob);
   let info;
   try {
-    info = (0, import_node_fs7.lstatSync)(jobDir);
+    info = (0, import_node_fs8.lstatSync)(jobDir);
   } catch (error) {
     console.error(`${relativeJob}: could not be read (${errorCode(error)})`);
     process.exitCode = 1;
@@ -13402,7 +13694,7 @@ function runFindings(id) {
   }
   let names;
   try {
-    names = (0, import_node_fs7.readdirSync)(jobDir).sort();
+    names = (0, import_node_fs8.readdirSync)(jobDir).sort();
   } catch (error) {
     console.error(`${relativeJob}: could not be read (${errorCode(error)})`);
     process.exitCode = 1;
@@ -13411,7 +13703,7 @@ function runFindings(id) {
   let dismissedText = "";
   try {
     const file = (0, import_node_path6.join)(jobDir, DISMISSED_FILE);
-    if ((0, import_node_fs7.lstatSync)(file).isFile()) dismissedText = (0, import_node_fs7.readFileSync)(file, "utf8");
+    if ((0, import_node_fs8.lstatSync)(file).isFile()) dismissedText = (0, import_node_fs8.readFileSync)(file, "utf8");
   } catch {
     dismissedText = "";
   }
@@ -13424,14 +13716,14 @@ function runFindings(id) {
     const roundDir = (0, import_node_path6.join)(jobDir, name);
     let roundInfo;
     try {
-      roundInfo = (0, import_node_fs7.lstatSync)(roundDir);
+      roundInfo = (0, import_node_fs8.lstatSync)(roundDir);
     } catch {
       continue;
     }
     if (!roundInfo.isDirectory()) continue;
     let files;
     try {
-      files = (0, import_node_fs7.readdirSync)(roundDir).sort();
+      files = (0, import_node_fs8.readdirSync)(roundDir).sort();
     } catch {
       continue;
     }
@@ -13443,8 +13735,8 @@ function runFindings(id) {
       if (kind === "human" || kind === "tests") continue;
       const path = (0, import_node_path6.join)(roundDir, file);
       try {
-        if (!(0, import_node_fs7.lstatSync)(path).isFile()) continue;
-        const text = (0, import_node_fs7.readFileSync)(path, "utf8");
+        if (!(0, import_node_fs8.lstatSync)(path).isFile()) continue;
+        const text = (0, import_node_fs8.readFileSync)(path, "utf8");
         reviews.push({ kind, verdict: reviewVerdict(text), text });
       } catch {
       }
@@ -13476,7 +13768,7 @@ function runRisk(id) {
   const jobDir = absPath(root, relativeJob);
   let info;
   try {
-    info = (0, import_node_fs7.lstatSync)(jobDir);
+    info = (0, import_node_fs8.lstatSync)(jobDir);
   } catch (error) {
     console.error(`${relativeJob}: could not be read (${errorCode(error)})`);
     process.exitCode = 1;
@@ -13489,7 +13781,7 @@ function runRisk(id) {
   }
   let names;
   try {
-    names = (0, import_node_fs7.readdirSync)(jobDir).sort();
+    names = (0, import_node_fs8.readdirSync)(jobDir).sort();
   } catch (error) {
     console.error(`${relativeJob}: could not be read (${errorCode(error)})`);
     process.exitCode = 1;
@@ -13497,8 +13789,8 @@ function runRisk(id) {
   }
   const readRegular = (file) => {
     try {
-      if (!(0, import_node_fs7.lstatSync)(file).isFile()) return void 0;
-      return (0, import_node_fs7.readFileSync)(file, "utf8");
+      if (!(0, import_node_fs8.lstatSync)(file).isFile()) return void 0;
+      return (0, import_node_fs8.readFileSync)(file, "utf8");
     } catch {
       return void 0;
     }
@@ -13522,14 +13814,14 @@ function runRisk(id) {
     const roundDir = (0, import_node_path6.join)(jobDir, name);
     let roundInfo;
     try {
-      roundInfo = (0, import_node_fs7.lstatSync)(roundDir);
+      roundInfo = (0, import_node_fs8.lstatSync)(roundDir);
     } catch {
       continue;
     }
     if (!roundInfo.isDirectory()) continue;
     let files;
     try {
-      files = (0, import_node_fs7.readdirSync)(roundDir).sort();
+      files = (0, import_node_fs8.readdirSync)(roundDir).sort();
     } catch {
       continue;
     }
@@ -13541,8 +13833,8 @@ function runRisk(id) {
       if (kind === "human" || kind === "tests") continue;
       const path = (0, import_node_path6.join)(roundDir, file);
       try {
-        if (!(0, import_node_fs7.lstatSync)(path).isFile()) continue;
-        const text = (0, import_node_fs7.readFileSync)(path, "utf8");
+        if (!(0, import_node_fs8.lstatSync)(path).isFile()) continue;
+        const text = (0, import_node_fs8.readFileSync)(path, "utf8");
         reviews.push({ kind, verdict: reviewVerdict(text), text });
       } catch {
       }
@@ -13560,7 +13852,7 @@ function runRisk(id) {
   const tracked = trackFindings(findingRounds, dismissed);
   let stdin = "";
   try {
-    stdin = (0, import_node_fs7.readFileSync)(0, "utf8");
+    stdin = (0, import_node_fs8.readFileSync)(0, "utf8");
   } catch {
     stdin = "";
   }
@@ -13591,7 +13883,7 @@ function retroJobDir(id) {
   const jobDir = absPath(root, relativeJob);
   let info;
   try {
-    info = (0, import_node_fs7.lstatSync)(jobDir);
+    info = (0, import_node_fs8.lstatSync)(jobDir);
   } catch (error) {
     console.error(`${relativeJob}: could not be read (${errorCode(error)})`);
     process.exitCode = 1;
@@ -13606,7 +13898,7 @@ function retroJobDir(id) {
 }
 function readRegularFile(file) {
   try {
-    return (0, import_node_fs7.lstatSync)(file).isFile() ? (0, import_node_fs7.readFileSync)(file, "utf8") : void 0;
+    return (0, import_node_fs8.lstatSync)(file).isFile() ? (0, import_node_fs8.readFileSync)(file, "utf8") : void 0;
   } catch {
     return void 0;
   }
@@ -13645,9 +13937,9 @@ function runLearn(id) {
   const learningsPath = absPath(root, paths.learnings);
   let existing;
   try {
-    const info = (0, import_node_fs7.lstatSync)(learningsPath);
+    const info = (0, import_node_fs8.lstatSync)(learningsPath);
     if (!info.isFile()) return result(false, 0, 0, [...parsed.problems, "the learnings path is not a regular file"]);
-    existing = (0, import_node_fs7.readFileSync)(learningsPath, "utf8");
+    existing = (0, import_node_fs8.readFileSync)(learningsPath, "utf8");
   } catch (error) {
     if (errorCode(error) !== "ENOENT") {
       return result(false, 0, 0, [...parsed.problems, "the learnings file could not be read"]);
@@ -13655,7 +13947,7 @@ function runLearn(id) {
   }
   const merged = mergeLearnings(existing, id, parsed.category, parsed.lessons);
   try {
-    (0, import_node_fs7.writeFileSync)(learningsPath, merged.text);
+    (0, import_node_fs8.writeFileSync)(learningsPath, merged.text);
   } catch {
     return result(false, 0, 0, [...parsed.problems, "the learnings file could not be written"]);
   }
@@ -13684,7 +13976,7 @@ function runUiReport(id) {
   const jobDir = absPath(root, relativeJob);
   let info;
   try {
-    info = (0, import_node_fs7.lstatSync)(jobDir);
+    info = (0, import_node_fs8.lstatSync)(jobDir);
   } catch (error) {
     console.error(`${relativeJob}: could not be read (${errorCode(error)})`);
     process.exitCode = 1;
@@ -13697,14 +13989,14 @@ function runUiReport(id) {
   }
   const readRegular = (file) => {
     try {
-      return (0, import_node_fs7.lstatSync)(file).isFile() ? (0, import_node_fs7.readFileSync)(file, "utf8") : void 0;
+      return (0, import_node_fs8.lstatSync)(file).isFile() ? (0, import_node_fs8.readFileSync)(file, "utf8") : void 0;
     } catch {
       return void 0;
     }
   };
   let names;
   try {
-    names = (0, import_node_fs7.readdirSync)(jobDir).sort();
+    names = (0, import_node_fs8.readdirSync)(jobDir).sort();
   } catch (error) {
     console.error(`${relativeJob}: could not be read (${errorCode(error)})`);
     process.exitCode = 1;
@@ -13718,7 +14010,7 @@ function runUiReport(id) {
     const roundDir2 = (0, import_node_path6.join)(jobDir, name);
     let roundInfo;
     try {
-      roundInfo = (0, import_node_fs7.lstatSync)(roundDir2);
+      roundInfo = (0, import_node_fs8.lstatSync)(roundDir2);
     } catch {
       continue;
     }
@@ -13726,12 +14018,12 @@ function runUiReport(id) {
     let hasReview = false;
     let hasShots = false;
     try {
-      hasReview = (0, import_node_fs7.lstatSync)((0, import_node_path6.join)(roundDir2, "review-ui.md")).isFile();
+      hasReview = (0, import_node_fs8.lstatSync)((0, import_node_path6.join)(roundDir2, "review-ui.md")).isFile();
     } catch {
       hasReview = false;
     }
     try {
-      hasShots = (0, import_node_fs7.lstatSync)((0, import_node_path6.join)(roundDir2, "shots")).isDirectory();
+      hasShots = (0, import_node_fs8.lstatSync)((0, import_node_path6.join)(roundDir2, "shots")).isDirectory();
     } catch {
       hasShots = false;
     }
@@ -13750,8 +14042,8 @@ function runUiReport(id) {
   const shotsDir = (0, import_node_path6.join)(roundDir, "shots");
   let files = [];
   try {
-    if ((0, import_node_fs7.lstatSync)(shotsDir).isDirectory()) {
-      files = (0, import_node_fs7.readdirSync)(shotsDir).filter((name) => isShotFile(name) && (0, import_node_fs7.lstatSync)((0, import_node_path6.join)(shotsDir, name)).isFile()).sort();
+    if ((0, import_node_fs8.lstatSync)(shotsDir).isDirectory()) {
+      files = (0, import_node_fs8.readdirSync)(shotsDir).filter((name) => isShotFile(name) && (0, import_node_fs8.lstatSync)((0, import_node_path6.join)(shotsDir, name)).isFile()).sort();
     }
   } catch {
     files = [];
@@ -13797,7 +14089,7 @@ function runUiReport(id) {
     })
   );
 }
-function oneLine(value) {
+function oneLine2(value) {
   return String(value?.message ?? value).replace(/\s+/g, " ").trim();
 }
 function isPlainObject(v) {
@@ -13978,7 +14270,7 @@ async function runUiChecks(argv) {
   const jobDir = absPath(repoRoot, relativeJob);
   let jobInfo;
   try {
-    jobInfo = (0, import_node_fs7.lstatSync)(jobDir);
+    jobInfo = (0, import_node_fs8.lstatSync)(jobDir);
   } catch (error) {
     console.error(`${relativeJob}: could not be read (${errorCode(error)})`);
     process.exitCode = 1;
@@ -13997,13 +14289,13 @@ async function runUiChecks(argv) {
   try {
     let raw = "";
     try {
-      raw = (0, import_node_fs7.readFileSync)(0, "utf8");
+      raw = (0, import_node_fs8.readFileSync)(0, "utf8");
     } catch {
       raw = "";
     }
     input = parseUiCheckInput(raw);
   } catch (error) {
-    return fail2(oneLine(error));
+    return fail2(oneLine2(error));
   }
   const shotsDir = (0, import_node_path6.join)(jobDir, `round-${round}`, "shots");
   const stateKey = (0, import_node_crypto.createHash)("sha256").update(jobDir).digest("hex").slice(0, 16);
@@ -14037,7 +14329,7 @@ async function runUiChecks(argv) {
           last = error;
         }
       }
-      if (!browser) throw new Error(`browser could not start: ${oneLine(last)}`);
+      if (!browser) throw new Error(`browser could not start: ${oneLine2(last)}`);
     }
     const scans = [];
     for (const screen of input.screens) {
@@ -14056,13 +14348,13 @@ async function runUiChecks(argv) {
           }
         });
         page.on("pageerror", (error) => {
-          const text = oneLine(error).slice(0, MAX_UI_TEXT);
+          const text = oneLine2(error).slice(0, MAX_UI_TEXT);
           if (text) errors.add(text);
         });
         try {
           await page.goto(`http://localhost:${input.port}${screen.path}`, { waitUntil: "load" });
         } catch (error) {
-          throw new Error(`page ${screen.slug} could not load: ${oneLine(error)}`);
+          throw new Error(`page ${screen.slug} could not load: ${oneLine2(error)}`);
         }
         let results;
         try {
@@ -14078,7 +14370,7 @@ async function runUiChecks(argv) {
             }));
           });
         } catch (error) {
-          throw new Error(`axe-core failed on ${screen.slug}: ${oneLine(error)}`);
+          throw new Error(`axe-core failed on ${screen.slug}: ${oneLine2(error)}`);
         }
         const a11y = /* @__PURE__ */ new Map();
         for (const violation of Array.isArray(results) ? results : []) {
@@ -14106,7 +14398,7 @@ async function runUiChecks(argv) {
       }
     }
     if (input.side === "before") {
-      (0, import_node_fs7.writeFileSync)(statePath, `${JSON.stringify({ screens: scans.map((s) => ({ slug: s.slug, path: s.path, ...s.scan })) })}
+      (0, import_node_fs8.writeFileSync)(statePath, `${JSON.stringify({ screens: scans.map((s) => ({ slug: s.slug, path: s.path, ...s.scan })) })}
 `);
       return;
     }
@@ -14114,7 +14406,7 @@ async function runUiChecks(argv) {
     if (existsRegular(statePath)) {
       let state;
       try {
-        state = JSON.parse((0, import_node_fs7.readFileSync)(statePath, "utf8"));
+        state = JSON.parse((0, import_node_fs8.readFileSync)(statePath, "utf8"));
       } catch {
         throw new Error("temporary before state is not valid JSON");
       }
@@ -14142,11 +14434,11 @@ async function runUiChecks(argv) {
       const afterImage = (0, import_node_path6.join)(shotsDir, `${slug}.after.png`);
       if (existsRegular(beforeImage) && existsRegular(afterImage)) {
         try {
-          const beforePng = decodePng((0, import_node_fs7.readFileSync)(beforeImage));
-          const afterPng = decodePng((0, import_node_fs7.readFileSync)(afterImage));
+          const beforePng = decodePng((0, import_node_fs8.readFileSync)(beforeImage));
+          const afterPng = decodePng((0, import_node_fs8.readFileSync)(afterImage));
           diffPercent = comparePng(beforePng, afterPng);
         } catch (error) {
-          throw new Error(`screenshots for ${slug} could not be compared: ${oneLine(error)}`);
+          throw new Error(`screenshots for ${slug} could not be compared: ${oneLine2(error)}`);
         }
       }
       reportScreens.push({
@@ -14157,12 +14449,12 @@ async function runUiChecks(argv) {
         ...diffPercent !== void 0 ? { diffPercent } : {}
       });
     }
-    (0, import_node_fs7.mkdirSync)(shotsDir, { recursive: true });
-    (0, import_node_fs7.writeFileSync)((0, import_node_path6.join)(shotsDir, "report.json"), `${JSON.stringify({ version: 1, screens: reportScreens }, null, 2)}
+    (0, import_node_fs8.mkdirSync)(shotsDir, { recursive: true });
+    (0, import_node_fs8.writeFileSync)((0, import_node_path6.join)(shotsDir, "report.json"), `${JSON.stringify({ version: 1, screens: reportScreens }, null, 2)}
 `);
-    (0, import_node_fs7.rmSync)(statePath, { force: true });
+    (0, import_node_fs8.rmSync)(statePath, { force: true });
   } catch (error) {
-    fail2(oneLine(error));
+    fail2(oneLine2(error));
   } finally {
     if (browser) await browser.close().catch(() => {
     });
@@ -14186,7 +14478,7 @@ function toScan(entry2) {
 }
 function existsRegular(file) {
   try {
-    return (0, import_node_fs7.lstatSync)(file).isFile();
+    return (0, import_node_fs8.lstatSync)(file).isFile();
   } catch {
     return false;
   }
@@ -14209,7 +14501,7 @@ function runTrace(args2) {
   const relativeSpec = `${tracePaths.jobs}/${id}/spec.md`;
   let spec;
   try {
-    spec = (0, import_node_fs7.readFileSync)(absPath(traceRoot, relativeSpec), "utf8");
+    spec = (0, import_node_fs8.readFileSync)(absPath(traceRoot, relativeSpec), "utf8");
   } catch (error) {
     console.error(`${relativeSpec}: could not be read (${errorCode(error)})`);
     process.exitCode = 1;
@@ -14218,7 +14510,7 @@ function runTrace(args2) {
   let build = "";
   const relativeBuild = `${tracePaths.jobs}/${id}/build.md`;
   try {
-    build = (0, import_node_fs7.readFileSync)(absPath(traceRoot, relativeBuild), "utf8");
+    build = (0, import_node_fs8.readFileSync)(absPath(traceRoot, relativeBuild), "utf8");
   } catch (error) {
     if (errorCode(error) !== "ENOENT") {
       console.error(`${relativeBuild}: could not be read (${errorCode(error)})`);
