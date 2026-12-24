@@ -8,9 +8,6 @@
   "bin": { "river": "bin/river.mjs" },
   "engines": { "node": ">=20" },
   "scripts": {
-    "test": "node --test test/*.test.mjs",
-    "typecheck": "npm --prefix engine run typecheck",
-    "build": "npm --prefix engine run build",
-    "postinstall": "[ -d engine/node_modules ] || npm --prefix engine ci"
+    "test": "node --test test/*.test.mjs"
   }
 }
