@@ -47,6 +47,7 @@ import { formatProblem, inspectFactory } from '../src/factoryfile'
 import { addIntakeItems, intakeFile, isIntakeName, readIntake, INTAKE_NAME_PROBLEM, type Intake } from '../src/intake'
 import { migrate } from '../src/migrate'
 import { readJobPlan, savePlan } from '../src/planfile'
+import { runPrReplies, runPrReply, runPrThreads } from '../src/prthreads'
 import { nextStep, planFromFactory } from '../src/stageplan'
 
 const USAGE = `Usage: node factory.cjs <command> [worker] [repo root]
@@ -92,6 +93,10 @@ Commands:
   intake-add <name> [root]  read {"items": [{"title", "details"}]} on stdin and add them to the backlog, in Ideas or in the
                          queue as the intake says; prints {added, skipped}. The caller holds the factory lock
   paths [root]           print the resolved factory paths (factory.factoryDir and factory.paths) as JSON
+  pr-threads <job id> [root]  snapshot the eligible unresolved review threads of a pr-open job's pull request into
+                         threads.json and threads.md and print the summary JSON
+  pr-replies <job id> [root]  validate build.md's ## Thread responses and write thread-replies.json; never runs gh
+  pr-reply <job id> [root]  post one factory reply per pending thread from thread-replies.json; never resolves a thread
 
 The repo root is the current directory when left out. Paths are configured in .vscode/settings.json
 (factory.factoryDir, factory.paths) or with the FACTORY_DIR and FACTORY_PATHS environment variables.`
@@ -119,6 +124,9 @@ const firstIsName =
   command === 'retro-due' ||
   command === 'learn' ||
   command === 'ui-report' ||
+  command === 'pr-threads' ||
+  command === 'pr-replies' ||
+  command === 'pr-reply' ||
   command === 'score-plan' ||
   command === 'record-score' ||
   command === 'score-error'
@@ -156,6 +164,9 @@ else if (command === 'risk' && worker !== undefined) runRisk(worker)
 else if (command === 'retro-due' && worker !== undefined && retroStage !== undefined) runRetroDue(worker, retroStage)
 else if (command === 'learn' && worker !== undefined) runLearn(worker)
 else if (command === 'ui-report' && worker !== undefined) runUiReport(worker)
+else if (command === 'pr-threads' && worker !== undefined) reportPrResult(runPrThreads(root, paths, worker), 'pr-threads')
+else if (command === 'pr-replies' && worker !== undefined) reportPrResult(runPrReplies(root, paths, worker), 'pr-replies')
+else if (command === 'pr-reply' && worker !== undefined) reportPrResult(runPrReply(root, paths, worker), 'pr-reply')
 else if (command === 'migrate') runMigrate()
 else if (command === 'intake' && worker !== undefined) runIntake(worker)
 else if (command === 'intake-add' && worker !== undefined) runIntakeAdd(worker)
@@ -208,6 +219,16 @@ function runIntakeAdd(name: string) {
 function usage() {
   console.error(USAGE)
   process.exitCode = 1
+}
+
+// Prints one JSON summary on stdout, or one safe `<command>: <reason>` line on stderr with exit 1.
+function reportPrResult(result: ReturnType<typeof runPrThreads>, prefix: string) {
+  if (!result.ok) {
+    console.error(`${prefix}: ${result.error ?? 'failed'}`)
+    process.exitCode = result.code ?? 1
+    return
+  }
+  console.log(JSON.stringify(result.summary))
 }
 
 function inspect(what: 'validate' | 'plan') {
