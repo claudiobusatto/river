@@ -305,7 +305,7 @@ export function escalationCategory(job: EscalationCategoryInput): RetroCategory 
   const note = (job?.note ?? '').trim().toLowerCase()
   const has = (prefix: string) => note.startsWith(prefix)
   if (has('budget')) return causeCategory('budget')
-  if (has('merge conflict')) return causeCategory('merge conflict')
+  if (has('merge conflict') || has('conflict resolution')) return causeCategory('merge conflict')
   if (has('triage:') || has('spec needs answers')) return 'spec-ambiguity'
   if (has('checks failed')) return 'check-gap'
   if (has('tests removed or skipped') || has('scenarios failed')) return 'test-gap'

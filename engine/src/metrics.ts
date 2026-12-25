@@ -65,7 +65,7 @@ export function isEscalated(job: Pick<Job, 'stage' | 'decision'>): boolean {
 export function escalationCause(job: Pick<Job, 'note' | 'decision'>): EscalationCause {
   const note = (job.note ?? '').trim().toLowerCase()
   if (note.startsWith('budget')) return 'budget'
-  if (note.startsWith('merge conflict')) return 'merge conflict'
+  if (note.startsWith('merge conflict') || note.startsWith('conflict resolution')) return 'merge conflict'
   if (note.startsWith('triage:')) return 'triage'
   if (note.startsWith('spec needs answers')) return 'spec questions'
   if (job.decision === 'ESCALATE') return 'approver'

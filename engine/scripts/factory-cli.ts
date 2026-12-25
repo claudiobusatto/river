@@ -44,6 +44,7 @@ import {
 } from '../src/scorers'
 import { workerPrompt } from '../src/contract'
 import { formatProblem, inspectFactory } from '../src/factoryfile'
+import { runLanding } from '../src/landingrun'
 import { addIntakeItems, intakeFile, isIntakeName, readIntake, INTAKE_NAME_PROBLEM, type Intake } from '../src/intake'
 import { migrate } from '../src/migrate'
 import { readJobPlan, savePlan } from '../src/planfile'
@@ -92,6 +93,10 @@ Commands:
                          {name, schedule, to, maxItems, enabled, prompt, model?}. Exit 1 with the problems when not valid
   intake-add <name> [root]  read {"items": [{"title", "details"}]} on stdin and add them to the backlog, in Ideas or in the
                          queue as the intake says; prints {added, skipped}. The caller holds the factory lock
+  landing <verb> <job id> [root]  the landing queue: approved jobs land one at a time, in approval order. \`join [--resume]\`
+                         queues a job, \`take [--wait <seconds>]\` asks for the turn, \`inspect\` prints the facts for
+                         \`next\`, \`diff\` prints what a conflict resolution changed, \`leave\` gives up the place and the turn.
+                         One JSON object on stdout (\`diff\`: the diff text), errors on stderr with exit 1
   paths [root]           print the resolved factory paths (factory.factoryDir and factory.paths) as JSON
   pr-threads <job id> [root]  snapshot the eligible unresolved review threads of a pr-open job's pull request into
                          threads.json and threads.md and print the summary JSON
@@ -148,6 +153,7 @@ const paths = layout.paths
 if (command === 'trace') runTrace(args)
 // Deferred one tick so every module binding (the imported parser, its limits) is initialized before it runs.
 else if (command === 'ui-checks') void Promise.resolve().then(() => runUiChecks(args))
+else if (command === 'landing') printLanding()
 else if (command === 'check-infra') runCheckInfra(worker, afterWorker.length)
 else if (extra.length > 0 || (jobFlag === undefined && flagAt !== -1)) usage()
 else if (command === 'paths' && worker === undefined && !firstIsName && args.length <= 1) runPaths()
@@ -212,6 +218,15 @@ function runIntakeAdd(name: string) {
     console.log(JSON.stringify({ added: result.added, skipped: result.skipped }, null, 2))
   } catch (e) {
     console.error(`intake-add: ${e instanceof Error ? e.message : String(e)}`)
+    process.exitCode = 1
+  }
+}
+
+function printLanding() {
+  const result = runLanding(args)
+  if (result.ok) process.stdout.write(result.stdout)
+  else {
+    console.error(`landing: ${result.error ?? 'failed'}`)
     process.exitCode = 1
   }
 }
