@@ -7591,6 +7591,18 @@ function layoutAt(root2, env = {}) {
   return resolveLayout(config);
 }
 
+// src/checkgate.ts
+var MISSING_TOOL = /command not found|executable file not found|\bspawn\b[^\n]*\bENOENT\b/i;
+var DISK_FULL = /ENOSPC|No space left on device|disk quota exceeded|EDQUOT/i;
+var NETWORK = /ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ECONNRESET|ETIMEDOUT|EHOSTUNREACH|ENETUNREACH|network is unreachable|Temporary failure in name resolution/i;
+function classifyInfra(exitCode, output2) {
+  if (exitCode === 0) return null;
+  if (exitCode === 127 || MISSING_TOOL.test(output2)) return "missing-tool";
+  if (DISK_FULL.test(output2)) return "disk-full";
+  if (NETWORK.test(output2)) return "network";
+  return null;
+}
+
 // src/acceptance.ts
 function sectionLines(markdown, title) {
   const lines = markdown.split(/\r?\n/);
@@ -12559,6 +12571,8 @@ var HUMAN_REASONS = [
   "spec-needs-answers",
   "spec-waits-for-approval",
   "checks-failed-after-fixes",
+  "base-broken",
+  "infra",
   "tests-removed",
   "scenarios-failed",
   "conflict-rework",
@@ -12579,6 +12593,8 @@ var FACT_KEYS = [
   "confidence",
   "autonomy",
   "checks",
+  "baseChecks",
+  "infraRetries",
   "reviews",
   "verify",
   "scenarios",
@@ -12632,6 +12648,58 @@ function allPassed(f) {
   if (skipped && !failed) return bad("checks", "has a null (not run) without a failed check");
   return failed ? 1 : 0;
 }
+function failedCheckIndex(f) {
+  if (allPassed(f) === 0) return null;
+  const checks = f.checks;
+  return checks.findIndex((code) => typeof code === "number" && code !== 0);
+}
+function validateBaseChecks(v, failedIndex) {
+  if (!Array.isArray(v) || v.length === 0)
+    return bad("baseChecks", "must be a list with at least one base check exit code");
+  for (const code of v)
+    if (typeof code !== "number" || !Number.isInteger(code))
+      return bad("baseChecks", "must hold only whole-number exit codes");
+  for (let i = 0; i < v.length - 1; i++)
+    if (v[i] !== 0) return bad("baseChecks", "must be zero before its last entry");
+  if (v.length > failedIndex + 1)
+    return bad("baseChecks", "must not be longer than the checks before the failed branch check");
+  if (v[v.length - 1] === 0 && v.length !== failedIndex + 1)
+    return bad("baseChecks", "must reach the failed branch check when every entry is zero");
+  return v;
+}
+function outcomeForFailedChecks(checksStage, f, failedIndex, checkFixes) {
+  if (hasOwn(f, "infraRetries")) {
+    const retries = f.infraRetries;
+    if (typeof retries !== "number" || !Number.isInteger(retries) || retries !== 0 && retries !== 1)
+      return bad("infraRetries", "must be 0 or 1");
+    return retries === 0 ? { next: checksStage, reason: "checks-infra-retry" } : { next: "human", reason: "infra" };
+  }
+  if (hasOwn(f, "baseChecks")) {
+    const base = validateBaseChecks(f.baseChecks, failedIndex);
+    if (base[base.length - 1] !== 0) return { next: "human", reason: "base-broken" };
+  }
+  if (checkFixes < MAX_CHECK_FIXES)
+    return { next: checksStage, reason: "checks-failed", checkFixes: checkFixes + 1 };
+  return { next: "human", reason: "checks-failed-after-fixes" };
+}
+function validateNewCheckFacts(plan, f, builtin) {
+  const hasBase = hasOwn(f, "baseChecks");
+  const hasInfra = hasOwn(f, "infraRetries");
+  if (!hasBase && !hasInfra) return;
+  if (hasBase && hasInfra)
+    throw new FactError("fact baseChecks and infraRetries cannot be used together");
+  const key = hasBase ? "baseChecks" : "infraRetries";
+  const stageName = f.stage;
+  const checksStage = typeof stageName === "string" && (builtin ? stageName === "build" : hasOwn(plan.stages, stageName) && plan.stages[stageName].checks === true);
+  if (!checksStage) throw new FactError(`fact ${key} is only for a stage with checks: true`);
+  let failedIndex;
+  try {
+    failedIndex = failedCheckIndex(f);
+  } catch {
+    failedIndex = null;
+  }
+  if (failedIndex === null) throw new FactError(`fact ${key} needs a failed check`);
+}
 function reviewsOf2(f, plan) {
   const reviews = f.reviews;
   if (!isObject2(reviews)) return bad("reviews", "must be an object of review key to PASS or CHANGES");
@@ -12661,6 +12729,7 @@ function route(plan, input) {
     if (!builtin && key === "verify") throw new FactError("fact verify is not known");
     if (!builtin && key === "scenarios") throw new FactError("fact scenarios is not known");
   }
+  validateNewCheckFacts(plan, f, builtin);
   return builtin ? routeBuiltin(plan, f) : routeCustom(plan, f);
 }
 function routeBuiltin(plan, f) {
@@ -12705,9 +12774,14 @@ function routeBuiltin(plan, f) {
       return go(stages.spec.next, "spec-ready");
     }
     case "build": {
-      if (allPassed(f) === 0) return go(stages.build.next, "checks-passed", { round: c.round + 1 });
-      if (c.checkFixes < MAX_CHECK_FIXES) return go("build", "checks-failed", { checkFixes: c.checkFixes + 1 });
-      return human("checks-failed-after-fixes");
+      const failedIndex = failedCheckIndex(f);
+      if (failedIndex === null) return go(stages.build.next, "checks-passed", { round: c.round + 1 });
+      const outcome = outcomeForFailedChecks("build", f, failedIndex, c.checkFixes);
+      return go(
+        outcome.next,
+        outcome.reason,
+        outcome.checkFixes !== void 0 ? { checkFixes: outcome.checkFixes } : {}
+      );
     }
     case "review": {
       const verify = hasOwn(f, "verify") ? oneOf(f, "verify", ["PASS", "FAIL", "UNKNOWN"]) : void 0;
@@ -12854,10 +12928,14 @@ function routeCustom(plan, f) {
   }
   let checksPassed = false;
   if (stage.checks === true) {
-    const passed = allPassed(f);
-    if (passed !== 0) {
-      if (checkFixes < MAX_CHECK_FIXES) return go(stageName, "checks-failed", { checkFixes: checkFixes + 1 });
-      return go("human", "checks-failed-after-fixes");
+    const failedIndex = failedCheckIndex(f);
+    if (failedIndex !== null) {
+      const outcome = outcomeForFailedChecks(stageName, f, failedIndex, checkFixes);
+      return go(
+        outcome.next,
+        outcome.reason,
+        outcome.checkFixes !== void 0 ? { checkFixes: outcome.checkFixes } : {}
+      );
     }
     round += 1;
     checksPassed = true;
@@ -13030,6 +13108,8 @@ Commands:
   job-plan <job id> [root]   print the plan the job uses as JSON: its plan.json, else the built-in stages. Writes nothing
   next <job id> [root]   read the facts of the step that ended as one JSON object on stdin, print the next stage as one
                          line of JSON ({next, reason, round, checkFixes, and reworksLeft or reworkCounts, gate}). Writes nothing
+  check-infra <exit code>  read a failed check's output on stdin, print one line {"kind":"missing-tool"|"disk-full"|
+                         "network"|null} for the checks gate. Writes nothing
   migrate                write factory/factory.yaml and factory/workers/ from factory/settings.json, which stays as it is
   trace <job id> [root]  report missing or malformed numbered acceptance evidence
   findings <job id> [root]  print the job's tracked findings, effective verdicts, problems and open findings as one
@@ -13069,7 +13149,7 @@ if (command === "prompt" && flagAt !== -1) {
   jobFlag = args[flagAt + 1];
   args.splice(flagAt, jobFlag === void 0 ? 1 : 2);
 }
-var firstIsName = command === "prompt" || command === "intake" || command === "intake-add" || command === "save-plan" || command === "job-plan" || command === "next" || command === "findings" || command === "risk" || command === "retro-due" || command === "learn" || command === "ui-report" || command === "score-plan" || command === "record-score" || command === "score-error";
+var firstIsName = command === "prompt" || command === "intake" || command === "intake-add" || command === "save-plan" || command === "job-plan" || command === "next" || command === "check-infra" || command === "findings" || command === "risk" || command === "retro-due" || command === "learn" || command === "ui-report" || command === "score-plan" || command === "record-score" || command === "score-error";
 var [worker, ...afterWorker] = firstIsName ? args : [void 0, ...args];
 var secondName = command === "retro-due" || command === "record-score" || command === "score-error" ? afterWorker[0] : void 0;
 var [root = ".", ...extra] = command === "retro-due" || command === "record-score" || command === "score-error" ? afterWorker.slice(1) : afterWorker;
@@ -13081,6 +13161,7 @@ var layout = layoutAt(root, process.env);
 var paths = layout.paths;
 if (command === "trace") runTrace(args);
 else if (command === "ui-checks") void Promise.resolve().then(() => runUiChecks(args));
+else if (command === "check-infra") runCheckInfra(worker, afterWorker.length);
 else if (extra.length > 0 || jobFlag === void 0 && flagAt !== -1) usage();
 else if (command === "paths" && worker === void 0 && !firstIsName && args.length <= 1) runPaths();
 else if (layout.problems.length > 0) {
@@ -13200,6 +13281,20 @@ function runJobPlan(job) {
   if ("errors" in result) return fail(result.errors);
   for (const text of result.notes) note(text);
   console.log(JSON.stringify(result.plan, null, 2));
+}
+function runCheckInfra(raw, extraArgs) {
+  if (raw === void 0 || extraArgs > 0 || !/^\d+$/.test(raw) || !Number.isSafeInteger(Number(raw))) {
+    console.error("usage: factory.cjs check-infra <exit code>");
+    process.exitCode = 1;
+    return;
+  }
+  let output2 = "";
+  try {
+    output2 = (0, import_node_fs8.readFileSync)(0, "utf8");
+  } catch {
+    output2 = "";
+  }
+  console.log(JSON.stringify({ kind: classifyInfra(Number(raw), output2) }));
 }
 function runNext(job) {
   const planned = readJobPlan(root, job, paths);

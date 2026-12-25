@@ -425,6 +425,14 @@ the command in single quotes, and write a `'` in it as `'\''`.
   not add to `checkFixes`.
 - `checks` in `job.json` keeps the original command, not the wrapped one.
 
+**The base worktree.** In the checks gate's base rerun (see `## Checks gate`), the throwaway worktree
+`<worktrees>/<id>-base` is a direct child folder of the configured worktrees folder. Check it with
+`<sandbox> check --root <root> --job <id> --worktree <id>-base` before running there, and run each base command as
+`<sandbox> run --root <root> --job <id> --worktree <id>-base -- '<command>'`, with the same output redirection to
+`logs/base-checks.log`. `--job <id>` still names and labels the container, so `<sandbox> clean --job <id>` covers the
+base worktree too. Exit code 125 while checking the base worktree is the Docker check failure note, never `base-broken`
+or `infra`. Run base commands only through the sandbox when isolation is on, never on the host.
+
 **The agents.** Every message that starts or resumes the builder, a reviewer or the approver, and the prompt file of an
 external agent in one of those roles, has this paragraph, with the real paths and id:
 
@@ -461,11 +469,49 @@ rework, and after the builder of `/factory rework` (for a conflict rework, after
 2. Write `checks` to `job.json`: one `{ "command": "<the command>", "exitCode": <integer or null> }` per CHECKS
    command, in order. `exitCode` is `null` for a command that did not run because an earlier one failed. Rewrite the
    whole array each time the gate runs.
-3. Call `next` (see "The loop") with `{"stage":"build","round":<R>,"reworksLeft":<L>,"checkFixes":<K>,"checks":[<exit
-   codes in order>]}`: the exit code of each CHECKS command, `null` for one that did not run. With `checks-passed` (every
-   exit code 0) go on to the review round, which is round `round` of the answer, and run the verifier gate first (see
-   `## Verifier`).
-4. `checks-failed` (a failure and `checkFixes` < `MAX_CHECK_FIXES` (2)): `next` adds 1 to `checkFixes` (call the new value K); set stage
+3. On the first failure at command `C` with exit code `c`, classify only that command's output (the bytes appended to
+   `logs/checks.log` from where `C` started) by piping them from `logs/checks.log` into
+   `node '<this skill's base directory>/scripts/factory.cjs' check-infra <c>`. It prints one line
+   `{"kind":"missing-tool"|"disk-full"|"network"|null}`. On an infra kind (not `null`), call `next` with the checks
+   codes so far, the counters and `"infraRetries": 0`.
+   - On `checks-infra-retry`, rerun `C` once in the same worktree, with the same container isolation rule (exit 125
+     is still a container failure). A retry that exits 0 counts as a pass: record its exit code as 0 in `checks` and
+     continue with the remaining CHECKS.
+   - A retry that still exits non-zero and classifies as an infra kind calls `next` with `"infraRetries": 1`. On
+     `infra` (`next: "human"`), set stage `needs-human` with note
+     `infra failure: <command> exited <code> (<kind>) after a retry`, where `<kind>` is `missing tool`, `disk full`
+     or `network`, and stop without resuming the builder or changing `checkFixes`.
+   - A retry that exits non-zero without an infra kind continues as a normal check failure below.
+4. On a normal failure at command `C`, rerun CHECKS on the job's merge base before calling `next`. Compute the merge
+   base with `git -C <worktree> merge-base <base> factory/<id>`, where `<base>` is the branch the job lands on
+   (`main`, or `baseBranch` from the repo settings). Read and write the per-job cache
+   `factory/jobs/<id>/logs/base-checks.json`: a JSON object mapping the merge-base commit to an object mapping each
+   original command string to its integer exit code.
+   - Before creating a worktree, check the cache for that merge-base commit. If any cached non-zero entry is at an
+     index up to the failed check, the base failed at the first such index. If the cached entry for `C` itself is
+     `0`, the base passed it. Neither cached case reruns a check or creates a worktree.
+   - Otherwise create a throwaway detached worktree `<worktrees>/<id>-base` at the merge base (remove a stale one
+     first), run CHECKS from the first command through `C` in order in that worktree, record each non-infra exit
+     code in the cache keyed by that merge-base commit and the original command, and stop at the first non-zero.
+     Cached zero entries of earlier checks are still executed while preparing the worktree when a later command must
+     be rerun, so side effects such as installs exist.
+   - Base commands follow the same infra classification and one-retry rule as step 3; an infra stop does not cache
+     its result. Output of base commands goes to `logs/base-checks.log`, truncated before each base rerun. Always
+     remove the base worktree with `git worktree remove --force` after the rerun, including on a stop or error.
+   - With container isolation, check the base worktree with
+     `<sandbox> check --root <root> --job <id> --worktree <id>-base` before running there, and run each base command
+     as `<sandbox> run --root <root> --job <id> --worktree <id>-base -- '<command>'`. Exit 125 while checking the
+     base worktree is the Docker check failure note, never `base-broken` or `infra`. `checks` in `job.json` and
+     cache keys always keep the original unwrapped command.
+5. Call `next` (see "The loop") with `{"stage":"build","round":<R>,"reworksLeft":<L>,"checkFixes":<K>,"checks":[<exit
+   codes in order>],"baseChecks":[<base exit codes>]}`: the exit code of each CHECKS command, `null` for one that did
+   not run, and `baseChecks` built from the base prefix that ran (all zeros when the base passed through `C`, ending
+   in the first non-zero exit code when the base failed). With `checks-passed` (every exit code 0) go on to the review
+   round, which is round `round` of the answer, and run the verifier gate first (see `## Verifier`).
+6. On `base-broken`: set stage `needs-human` with note
+   `base broken: <command> exited <code> on the merge base`, where `<command>` is the first command that failed on
+   the base. Stop, do not resume the builder and leave `checkFixes` unchanged. No review round runs.
+7. `checks-failed` (a failure and `checkFixes` < `MAX_CHECK_FIXES` (2)): `next` adds 1 to `checkFixes` (call the new value K); set stage
    `build`, and run the builder again: a fresh `builder` subagent with the `task` tool, told it is resuming the job
    and must read `build.md` first; or an external builder's command (see `## External agents`) with the prompt file
    `factory/jobs/<id>/prompts/builder-round-<N>-fix-<K>.md`, where N is the round the work is for. Use this message:
@@ -473,7 +519,7 @@ rework, and after the builder of `/factory rework` (for a conflict rework, after
    skipping or deleting tests, commit, and append a '## Checks fix K' section to build.md. End every commit message,
    merge commits included, with the trailer `Assisted-by: builder (<model>)` in its last paragraph."
    Wait for it to finish, do the check of "Commit trailers", then run the gate again from 1.
-5. `checks-failed-after-fixes` (a failure with `checkFixes` = `MAX_CHECK_FIXES`): set stage `needs-human` with note
+8. `checks-failed-after-fixes` (a failure with `checkFixes` = `MAX_CHECK_FIXES`): set stage `needs-human` with note
    `checks failed: <command> exited <code> after 2 fix attempts` and stop. No review round runs.
 
 `checkFixes` is 0 when the job is created and is reset to 0 at the start of each `/factory rework` pass, as
@@ -878,7 +924,7 @@ factory/stages/<name>.md               optional prompt file of a custom stage: r
 factory/scenarios/<slug>.md             behavior scenarios in the repo root: frontmatter (title, optional when globs) and numbered steps with Expected: outcomes (see `## Scenarios`)
 factory/scorers/<name>/scorer.md        stage scorer rubric: frontmatter (name, targets, samplingRate, passingScore, labels, optional model) and a non-empty rubric body (see `## Scoring`)
 factory/learnings.md                    evidence from past jobs' retrospectives, not rules; the orchestrator writes it on main and a job branch never edits it (protected; see `## Retrospective`)
-.opencode/skills/factory/scripts/factory.cjs  reads the two above: `node <path> plan` prints the settings, `validate` only checks them, and `migrate` writes them from factory/settings.json for a person; `save-plan`, `job-plan`, `next` and `prompt --job` keep and use a job's plan.json; `findings` prints a job's tracked findings; `risk` prints a job's risk `{level, reasons}` from its files, the repo settings and `git diff --numstat` on stdin; `ui-report` prints the newest ui round's UI evidence and gate; `ui-checks` runs the browser checks and writes shots/report.json; `retro-due` prints whether a job's retro is due, and `learn` merges its retro.md lessons into the learnings file; `scorers` validates the scorer files, `score-plan` prints the due scorers of a finished job, and `record-score` and `score-error` write a score result
+.opencode/skills/factory/scripts/factory.cjs  reads the two above: `node <path> plan` prints the settings, `validate` only checks them, and `migrate` writes them from factory/settings.json for a person; `save-plan`, `job-plan`, `next` and `prompt --job` keep and use a job's plan.json; `check-infra` classifies a failed check's output as an environment failure; `findings` prints a job's tracked findings; `risk` prints a job's risk `{level, reasons}` from its files, the repo settings and `git diff --numstat` on stdin; `ui-report` prints the newest ui round's UI evidence and gate; `ui-checks` runs the browser checks and writes shots/report.json; `retro-due` prints whether a job's retro is due, and `learn` merges its retro.md lessons into the learnings file; `scorers` validates the scorer files, `score-plan` prints the due scorers of a finished job, and `record-score` and `score-error` write a score result
 factory/jobs/<id>/plan.json            the job's stages and workers, saved once by `save-plan` at creation and read by every later command (see "Repo settings")
 factory/jobs/<id>/triage.md            triager: first line TRIAGE: <verdict>
 factory/jobs/<id>/spec.md              spec-writer
@@ -901,6 +947,8 @@ factory/jobs/<id>/estimate.md          estimator: first line `ESTIMATE: <minutes
 factory/jobs/<id>/prompts/<role>-round-<N>.md  the prompt of an external agent, or of a worker with a body (see "External agents" and `## Workers`)
 factory/jobs/<id>/logs/<role>.log      an external agent's stdout and stderr (gitignored)
 factory/jobs/<id>/logs/checks.log      the checks gate's output, rewritten each time it runs (gitignored)
+factory/jobs/<id>/logs/base-checks.log the checks gate's output of the base-branch rerun (gitignored)
+factory/jobs/<id>/logs/base-checks.json the checks gate's base-check exit codes by merge-base commit and command (gitignored)
 .worktrees/<id>/                       the builder's git worktree on branch factory/<id> (gitignored)
 ```
 
@@ -1239,6 +1287,8 @@ in; the others are exact, because the Factory tab and `/factory` recognise a sta
 | `spec-needs-answers` | `spec needs answers: <first question>`. A person answers with `/factory rework`; no build yet |
 | `spec-waits-for-approval` | `spec waits for approval`. Tell the user that `/factory approve <id>` starts the build and `/factory rework <id> <note>` changes the spec; no build yet |
 | `checks-failed-after-fixes` | `checks failed: <command> exited <code> after 2 fix attempts` |
+| `base-broken` | `base broken: <command> exited <code> on the merge base` |
+| `infra` | `infra failure: <command> exited <code> (<kind>) after a retry` |
 | `scenarios-failed` | `scenarios failed: <failing slugs in slug order>` |
 | `tests-removed` | `tests removed or skipped: see round-<N>/review-tests.md` |
 | `conflict-rework` | the approver's one-line reason, prefixed `conflicts resolved: ` when the decision is `APPROVE` |

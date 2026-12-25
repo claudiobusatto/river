@@ -454,6 +454,9 @@ export const REASONS = [
   'checks-passed',
   'checks-failed',
   'checks-failed-after-fixes',
+  'checks-infra-retry',
+  'base-broken',
+  'infra',
   'changes',
   'reworks-used-up',
   'scenarios-failed',
@@ -481,6 +484,8 @@ export const HUMAN_REASONS: readonly Reason[] = [
   'spec-needs-answers',
   'spec-waits-for-approval',
   'checks-failed-after-fixes',
+  'base-broken',
+  'infra',
   'tests-removed',
   'scenarios-failed',
   'conflict-rework',
@@ -520,6 +525,8 @@ const FACT_KEYS = [
   'confidence',
   'autonomy',
   'checks',
+  'baseChecks',
+  'infraRetries',
   'reviews',
   'verify',
   'scenarios',
@@ -579,6 +586,76 @@ function allPassed(f: Facts): number | null {
   return failed ? 1 : 0
 }
 
+// The first branch check that failed (a non-zero exit code), or null when every check passed.
+function failedCheckIndex(f: Facts): number | null {
+  if (allPassed(f) === 0) return null
+  const checks = f.checks as unknown[]
+  return checks.findIndex(code => typeof code === 'number' && code !== 0)
+}
+
+const NEW_CHECK_FACTS = ['baseChecks', 'infraRetries'] as const
+
+function validateBaseChecks(v: unknown, failedIndex: number): number[] {
+  if (!Array.isArray(v) || v.length === 0)
+    return bad('baseChecks', 'must be a list with at least one base check exit code')
+  for (const code of v)
+    if (typeof code !== 'number' || !Number.isInteger(code))
+      return bad('baseChecks', 'must hold only whole-number exit codes')
+  for (let i = 0; i < v.length - 1; i++)
+    if (v[i] !== 0) return bad('baseChecks', 'must be zero before its last entry')
+  if (v.length > failedIndex + 1)
+    return bad('baseChecks', 'must not be longer than the checks before the failed branch check')
+  if (v[v.length - 1] === 0 && v.length !== failedIndex + 1)
+    return bad('baseChecks', 'must reach the failed branch check when every entry is zero')
+  return v as number[]
+}
+
+function outcomeForFailedChecks(
+  checksStage: string,
+  f: Facts,
+  failedIndex: number,
+  checkFixes: number,
+): { next: string; reason: Reason; checkFixes?: number } {
+  if (hasOwn(f, 'infraRetries')) {
+    const retries = f.infraRetries
+    if (typeof retries !== 'number' || !Number.isInteger(retries) || (retries !== 0 && retries !== 1))
+      return bad('infraRetries', 'must be 0 or 1')
+    return retries === 0
+      ? { next: checksStage, reason: 'checks-infra-retry' }
+      : { next: 'human', reason: 'infra' }
+  }
+  if (hasOwn(f, 'baseChecks')) {
+    const base = validateBaseChecks(f.baseChecks, failedIndex)
+    if (base[base.length - 1] !== 0) return { next: 'human', reason: 'base-broken' }
+  }
+  if (checkFixes < MAX_CHECK_FIXES)
+    return { next: checksStage, reason: 'checks-failed', checkFixes: checkFixes + 1 }
+  return { next: 'human', reason: 'checks-failed-after-fixes' }
+}
+
+// New check facts belong to a checks stage whose checks failed. Validate that before routing, so an
+// invalid `baseChecks` or `infraRetries` always names its fact, whichever stage or plan is in use.
+function validateNewCheckFacts(plan: StagePlan, f: Facts, builtin: boolean): void {
+  const hasBase = hasOwn(f, 'baseChecks')
+  const hasInfra = hasOwn(f, 'infraRetries')
+  if (!hasBase && !hasInfra) return
+  if (hasBase && hasInfra)
+    throw new FactError('fact baseChecks and infraRetries cannot be used together')
+  const key = hasBase ? 'baseChecks' : 'infraRetries'
+  const stageName = f.stage
+  const checksStage =
+    typeof stageName === 'string' &&
+    (builtin ? stageName === 'build' : hasOwn(plan.stages, stageName) && plan.stages[stageName].checks === true)
+  if (!checksStage) throw new FactError(`fact ${key} is only for a stage with checks: true`)
+  let failedIndex: number | null
+  try {
+    failedIndex = failedCheckIndex(f)
+  } catch {
+    failedIndex = null
+  }
+  if (failedIndex === null) throw new FactError(`fact ${key} needs a failed check`)
+}
+
 function reviewsOf(f: Facts, plan: StagePlan): boolean {
   const reviews = f.reviews
   if (!isObject(reviews)) return bad('reviews', 'must be an object of review key to PASS or CHANGES')
@@ -611,6 +688,7 @@ function route(plan: StagePlan, input: unknown): NextResult {
     if (!builtin && key === 'verify') throw new FactError('fact verify is not known')
     if (!builtin && key === 'scenarios') throw new FactError('fact scenarios is not known')
   }
+  validateNewCheckFacts(plan, f, builtin)
   return builtin ? routeBuiltin(plan, f) : routeCustom(plan, f)
 }
 
@@ -660,9 +738,14 @@ function routeBuiltin(plan: StagePlan, f: Facts): NextResult {
       return go(stages.spec.next, 'spec-ready')
     }
     case 'build': {
-      if (allPassed(f) === 0) return go(stages.build.next, 'checks-passed', { round: c.round + 1 })
-      if (c.checkFixes < MAX_CHECK_FIXES) return go('build', 'checks-failed', { checkFixes: c.checkFixes + 1 })
-      return human('checks-failed-after-fixes')
+      const failedIndex = failedCheckIndex(f)
+      if (failedIndex === null) return go(stages.build.next, 'checks-passed', { round: c.round + 1 })
+      const outcome = outcomeForFailedChecks('build', f, failedIndex, c.checkFixes)
+      return go(
+        outcome.next,
+        outcome.reason,
+        outcome.checkFixes !== undefined ? { checkFixes: outcome.checkFixes } : {},
+      )
     }
     case 'review': {
       // The verifier and scenario gates run before the reviewers: a FAIL sends the builder back without needing review
@@ -834,10 +917,14 @@ function routeCustom(plan: StagePlan, f: Facts): NextResult {
 
   let checksPassed = false
   if (stage.checks === true) {
-    const passed = allPassed(f)
-    if (passed !== 0) {
-      if (checkFixes < MAX_CHECK_FIXES) return go(stageName, 'checks-failed', { checkFixes: checkFixes + 1 })
-      return go('human', 'checks-failed-after-fixes')
+    const failedIndex = failedCheckIndex(f)
+    if (failedIndex !== null) {
+      const outcome = outcomeForFailedChecks(stageName, f, failedIndex, checkFixes)
+      return go(
+        outcome.next,
+        outcome.reason,
+        outcome.checkFixes !== undefined ? { checkFixes: outcome.checkFixes } : {},
+      )
     }
     round += 1
     checksPassed = true

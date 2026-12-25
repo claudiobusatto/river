@@ -10,6 +10,7 @@ import { join, resolve } from 'node:path'
 import { inflateSync } from 'node:zlib'
 import { absPath } from '../src/layout'
 import { layoutAt } from '../src/layoutfile'
+import { classifyInfra } from '../src/checkgate'
 import { formatAcceptanceProblem, traceAcceptance } from '../src/acceptance'
 import { parseJobFile } from '../src/board'
 import { DISMISSED_FILE, findingsGate, parseDismissed, trackFindings } from '../src/findings'
@@ -61,6 +62,8 @@ Commands:
   job-plan <job id> [root]   print the plan the job uses as JSON: its plan.json, else the built-in stages. Writes nothing
   next <job id> [root]   read the facts of the step that ended as one JSON object on stdin, print the next stage as one
                          line of JSON ({next, reason, round, checkFixes, and reworksLeft or reworkCounts, gate}). Writes nothing
+  check-infra <exit code>  read a failed check's output on stdin, print one line {"kind":"missing-tool"|"disk-full"|
+                         "network"|null} for the checks gate. Writes nothing
   migrate                write factory/factory.yaml and factory/workers/ from factory/settings.json, which stays as it is
   trace <job id> [root]  report missing or malformed numbered acceptance evidence
   findings <job id> [root]  print the job's tracked findings, effective verdicts, problems and open findings as one
@@ -110,6 +113,7 @@ const firstIsName =
   command === 'save-plan' ||
   command === 'job-plan' ||
   command === 'next' ||
+  command === 'check-infra' ||
   command === 'findings' ||
   command === 'risk' ||
   command === 'retro-due' ||
@@ -136,6 +140,7 @@ const paths = layout.paths
 if (command === 'trace') runTrace(args)
 // Deferred one tick so every module binding (the imported parser, its limits) is initialized before it runs.
 else if (command === 'ui-checks') void Promise.resolve().then(() => runUiChecks(args))
+else if (command === 'check-infra') runCheckInfra(worker, afterWorker.length)
 else if (extra.length > 0 || (jobFlag === undefined && flagAt !== -1)) usage()
 else if (command === 'paths' && worker === undefined && !firstIsName && args.length <= 1) runPaths()
 else if (layout.problems.length > 0) {
@@ -272,6 +277,21 @@ function runJobPlan(job: string) {
   if ('errors' in result) return fail(result.errors)
   for (const text of result.notes) note(text)
   console.log(JSON.stringify(result.plan, null, 2))
+}
+
+function runCheckInfra(raw: string | undefined, extraArgs: number) {
+  if (raw === undefined || extraArgs > 0 || !/^\d+$/.test(raw) || !Number.isSafeInteger(Number(raw))) {
+    console.error('usage: factory.cjs check-infra <exit code>')
+    process.exitCode = 1
+    return
+  }
+  let output = ''
+  try {
+    output = readFileSync(0, 'utf8')
+  } catch {
+    output = ''
+  }
+  console.log(JSON.stringify({ kind: classifyInfra(Number(raw), output) }))
 }
 
 function runNext(job: string) {
