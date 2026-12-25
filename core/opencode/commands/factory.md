@@ -1,5 +1,5 @@
 ---
-description: Run the software factory — <feature> | next | approve <job-id> | rework <job-id> <note> | finish <job-id> | resume <job-id> | score <job-id> | plan [--next] <idea> | replan <slug> <note> | onboard
+description: Run the software factory — <feature> | next | approve <job-id> | rework <job-id> <note> | rework <job-id> --threads | finish <job-id> | resume <job-id> | score <job-id> | plan [--next] <idea> | replan <slug> <note> | onboard
 ---
 
 Use the `skill` tool to load the skill with id `factory` (`.opencode/skills/factory/SKILL.md`), then act as its
