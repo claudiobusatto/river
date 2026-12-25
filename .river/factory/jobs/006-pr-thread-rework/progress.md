@@ -1,0 +1,6 @@
+- [x] Read the spec, build.md and round-1 reviews (3 min)
+- [x] Fix post-push thread replies ordering in both SKILL.md copies (6 min)
+- [x] Add two-clause untrusted-data rule to all message instructions in both skills (8 min)
+- [x] Add next-step guidance to pr-threads and thread responses failure branches (5 min)
+- [x] Update skill-text tests and run checks (10 min)
+- [x] Commit and write build.md round response (5 min)

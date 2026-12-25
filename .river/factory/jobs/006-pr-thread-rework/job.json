@@ -1,0 +1,75 @@
+{
+  "id": "006-pr-thread-rework",
+  "title": "Rework an open pull request from its unresolved review threads",
+  "feature": "Rework an open pull request from its unresolved review threads\n  - Today `/factory rework` needs a person to type the note.\n  - Add a way to start a rework of a `pr-open` job from the threads on its pull request, with their file and line.\n  - Acceptance: only unresolved threads started by people with write access to the repo are used. Comments by others are left out and counted in the output.\n  - Acceptance: thread text is given to the agents as untrusted data, never as instructions about the factory's rules.\n  - Acceptance: the usual checks, verifier, reviewers and approver run before the branch is pushed.\n  - Acceptance: after the push, each thread gets one reply saying what changed or why nothing did. The factory never resolves a thread.\n  - Acceptance: a thread whose last comment is the factory's reply is skipped until a person answers. With no threads left, nothing runs and nothing is pushed.",
+  "branch": "factory/006-pr-thread-rework",
+  "stage": "merged",
+  "round": 2,
+  "reviews": {
+    "security": "PASS",
+    "ux": "PASS",
+    "ui": "PASS",
+    "code": "PASS"
+  },
+  "reworksLeft": 1,
+  "checkFixes": 0,
+  "decision": "ESCALATE",
+  "note": "",
+  "started": "2026-12-25T09:17:18Z",
+  "updated": "2026-12-25T10:35:11Z",
+  "builder": "builder-006-pr-thread-rework",
+  "estimateMin": 540,
+  "checks": [
+    {
+      "command": "npm ci",
+      "exitCode": 0
+    },
+    {
+      "command": "npm test",
+      "exitCode": 0
+    },
+    {
+      "command": "npm run typecheck",
+      "exitCode": 0
+    },
+    {
+      "command": "npm run build",
+      "exitCode": 0
+    }
+  ],
+  "verify": "PASS",
+  "history": [
+    {
+      "round": 1,
+      "reviews": {
+        "security": "PASS",
+        "ux": "CHANGES",
+        "ui": "PASS",
+        "code": "CHANGES"
+      },
+      "verify": "PASS"
+    }
+  ],
+  "risk": {
+    "level": "high",
+    "reasons": [
+      "4708 lines changed",
+      "1 rework round",
+      "1 test file changed"
+    ]
+  },
+  "builtAt": "2026-12-25T10:09:03Z",
+  "retro": {
+    "stages": [
+      "needs-human",
+      "merged"
+    ],
+    "category": "review-miss",
+    "at": "2026-12-25T10:35:11Z"
+  },
+  "approvedBy": "human",
+  "mergedAt": "2026-12-25T10:34:36Z",
+  "models": {
+    "retro": "haiku"
+  }
+}

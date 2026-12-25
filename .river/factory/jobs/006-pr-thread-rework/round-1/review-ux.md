@@ -1,0 +1,29 @@
+VERDICT: CHANGES
+The new thread-rework flow reports selected `path:line` and all counts and stops clearly at zero selected, but `## Open a pull request` step 5 still routes the existing-`prNumber` OPEN branch straight to step 6 before the new Thread replies paragraph, so an orchestrator following it can skip `pr-reply` on the only path a thread rework takes; the new failure notes also lack a next step.
+
+## Findings
+- [major] core/claude/skills/factory/SKILL.md:1449 (same in core/opencode/skills/factory/SKILL.md:1443): In `## Open a pull request` step 5, the existing-`prNumber` branch says `run step 3 of "Screenshots in the pull request", go to step 6 and keep the same prUrl and prNumber`, while the new Thread replies paragraph that runs `pr-reply` is placed later in the same step (line 1465 / 1459). Every `pr-open` job has `prNumber`, so this is the exact path a thread rework takes; an orchestrator executing "go to step 6" literally never posts the replies. The verify.md gap notes the same ambiguity. Fix: reword that branch to run the Thread replies paragraph before step 6 (e.g. "run step 3 of Screenshots..., then the Thread replies paragraph below, then go to step 6"), keeping both SKILL.md copies identical and updating the skill-text assertion.
+- [minor] core/claude/skills/factory/SKILL.md:1438 (and core/opencode/skills/factory/SKILL.md:1432; likewise the `pr-threads:` stop at claude 1354 / opencode 1348): the new pre-push `thread responses: <first problem line>` and `pr-threads: <first problem line>` stops put the job at `needs-human` with no next step in the branch the orchestrator actually executes. The only "A later `/factory approve` after a `thread responses:` stop validates again before pushing" sentence is in step 5, which is not reached after the step-4 stop, and the engine error lines (`gh repo view failed`, `write access lookup failed`) do not say what to fix. By contrast existing notes like `gh not found: install ... then approve again` give an action. Fix: add a short sentence in each failure branch telling the orchestrator to tell the user what to do next (fix the `## Thread responses` lines in `build.md`, then approve again; check `gh auth status` / repository access and retry `/factory rework <id> --threads`), without changing the spec-pinned note strings.
+
+```findings
+- id: UX-1
+  severity: major
+  file: core/claude/skills/factory/SKILL.md
+  line: 1449
+  claim: "Step 5's existing-prNumber OPEN branch jumps to step 6 before the new Thread replies paragraph, so an orchestrator following it can skip pr-reply on the only path a thread rework takes."
+  evidence: "Line 1449 says to run step 3 of Screenshots and go to step 6; the Thread replies paragraph that runs pr-reply sits later in step 5 at line 1465 (opencode copy: 1443 vs 1459), and verify.md's Gaps section flags the same ambiguity. A pr-open job always has prNumber, so the step-6 jump applies to every thread rework."
+  suggested_proof: "Inspect both SKILL.md copies after rewording so the existing-prNumber OPEN branch runs the Thread replies paragraph before step 6, and add/keep a skill-text assertion that the existing-prNumber text references the Thread replies step before step 6; both copies remain byte-identical in that section."
+- id: UX-2
+  severity: minor
+  file: core/claude/skills/factory/SKILL.md
+  line: 1438
+  claim: "The new pr-threads and pre-push thread-responses failure branches stop at needs-human without telling the person what to do next."
+  evidence: "Line 1438 only sets note `thread responses: <first problem line>` and stops; the approve-again recovery sentence lives in step 5 (line 1465 region) which is not reached after the step-4 stop. The pr-threads stop at line 1354 is similar, and safe engine errors like `gh repo view failed` / `write access lookup failed` name no remedy, unlike existing `gh not found: install ... then approve again` notes. The spec pins the note strings, so the fix belongs in the surrounding skill text."
+  suggested_proof: "Read both SKILL.md copies' failure branches and confirm each now tells the orchestrator what to report as the next action (fix build.md's Thread responses and approve again; check gh auth/access and rerun /factory rework <id> --threads) while the pinned note strings stay unchanged."
+```
+
+## What I checked
+- Read `spec.md` (including Reviewer notes), `build.md` (`## Acceptance evidence` and `## Notes for reviewers`), `round-1/verify.md` (no UNKNOWN rows; one gap), the constitution, `learnings.md`, and the full 8-file diff `git diff main...factory/006-pr-thread-rework`.
+- All 8 acceptance evidence rows (AC-1 through AC-8) are present, uniquely identified, with Files and Evidence; I spot-checked them against `engine/src/prthreads.ts`, both `SKILL.md` copies, `core/opencode/commands/factory.md`, and the tests. Ran `cd engine && bun test test/prthreads.test.ts` (22 pass, 536 assertions) and confirmed `git diff --name-only main..factory/006-pr-thread-rework` lists only `core/` and `engine/` files and both `factory.cjs` bundles are byte-identical. The evidence supports each AC outcome.
+- UX behavior verified good: `pr-threads` summary has `path:line`, all six counts and no comment bodies; zero-selected prints counts and cleans stale files; threads.md opens with the untrusted-data notice and shows included comments only; `/factory rework <job-id> --threads` stops without `next`/round/agent/audit at zero selected; the builder's `## Thread responses` format and `pr-replies`/`pr-reply` safe error lines never echo reply text or tokens; post-push failure note includes `Fix: check gh auth and permissions, then approve again`; normal `/factory rework <note>` text is unchanged; no screens change.
+- Noted from `## Open a pull request` step 5: the existing-`prNumber` branch's "go to step 6" precedes the new Thread replies paragraph, which is the major finding above.

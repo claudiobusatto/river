@@ -41,7 +41,7 @@ Indented lines under an item are part of it: details the spec-writer must follow
   - Acceptance: the result is `passed`, `failed`, `infra-failed` or `unscored`. The pass rate counts only the first two.
   - Acceptance: the report records river version, models, harness, rounds, duration, and cost when known, so two versions can be compared.
   - Acceptance: an eval never merges, pushes, opens a pull request, or changes the backlog, learnings or job metrics.
-- [ ] Rework an open pull request from its unresolved review threads
+- [x] Rework an open pull request from its unresolved review threads → 006-pr-thread-rework
   - Today `/factory rework` needs a person to type the note.
   - Add a way to start a rework of a `pr-open` job from the threads on its pull request, with their file and line.
   - Acceptance: only unresolved threads started by people with write access to the repo are used. Comments by others are left out and counted in the output.
@@ -49,7 +49,7 @@ Indented lines under an item are part of it: details the spec-writer must follow
   - Acceptance: the usual checks, verifier, reviewers and approver run before the branch is pushed.
   - Acceptance: after the push, each thread gets one reply saying what changed or why nothing did. The factory never resolves a thread.
   - Acceptance: a thread whose last comment is the factory's reply is skipped until a person answers. With no threads left, nothing runs and nothing is pushed.
-- [ ] Keep open factory pull requests up to date with the base branch
+- [x] Keep open factory pull requests up to date with the base branch → 007-pr-base-sync
   - Today the base branch is merged into a job only when the job lands.
   - Add a command that a client or CI can start on a schedule. River itself has no scheduler.
   - Acceptance: it only touches `pr-open` jobs whose branch is behind the base. It merges the base in, runs the checks and pushes without force.
