@@ -8034,6 +8034,11 @@ function isValidModel(v) {
   return s.length <= 100 && MODEL_ID.test(s);
 }
 var MODEL_PROBLEM = "must be opus, sonnet, haiku, fable or a full model id such as claude-\u2026";
+var OPENCODE_MODEL = /^[A-Za-z0-9][A-Za-z0-9._-]*\/[A-Za-z0-9][A-Za-z0-9._#-]*$/;
+var OPENCODE_DEEPSEEK_MODEL = "opencode-go/deepseek-v4.1-flash";
+function isOpencodeModel(model) {
+  return typeof model === "string" && OPENCODE_MODEL.test(model);
+}
 function parseModels(m, problems) {
   if (!isObject2(m)) {
     problems.push({ path: "models", message: "must be an object" });
@@ -13592,6 +13597,12 @@ var INTAKE_KEYS = ["schedule", "to", "model", "maxItems", "enabled"];
 var INTAKE_TARGETS = ["ideas", "ready"];
 var DEFAULT_INTAKE_ITEMS = 5;
 var MAX_INTAKE_ITEMS = 20;
+function isIntakeModel(v) {
+  if (typeof v !== "string") return false;
+  const s = v.trim();
+  return isValidModel(s) || isOpencodeModel(s);
+}
+var INTAKE_MODEL_PROBLEM = `must be opus, sonnet, haiku, fable, a full model id such as claude-\u2026 or an OpenCode provider/model id such as ${OPENCODE_DEEPSEEK_MODEL}`;
 var NAME = /^[a-z0-9][a-z0-9-]{0,39}$/;
 var isIntakeName = (v) => typeof v === "string" && NAME.test(v);
 var INTAKE_NAME_PROBLEM = "must be lower-case letters, digits and dashes, at most 40 characters";
@@ -13645,7 +13656,7 @@ function checkIntake(name, data, prompt) {
   if (!parseSchedule(data.schedule)) problems.push(`schedule ${SCHEDULE_PROBLEM}`);
   const to = data.to ?? "ideas";
   if (!INTAKE_TARGETS.includes(to)) problems.push("to must be ideas or ready");
-  if (data.model !== void 0 && !isValidModel(data.model)) problems.push(`model ${MODEL_PROBLEM}`);
+  if (data.model !== void 0 && !isIntakeModel(data.model)) problems.push(`model ${INTAKE_MODEL_PROBLEM}`);
   const maxItems = data.maxItems ?? DEFAULT_INTAKE_ITEMS;
   if (!Number.isInteger(maxItems) || maxItems < 1 || maxItems > MAX_INTAKE_ITEMS) {
     problems.push(`maxItems must be an integer from 1 to ${MAX_INTAKE_ITEMS}`);

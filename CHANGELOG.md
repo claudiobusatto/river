@@ -21,6 +21,13 @@ know the landing queue, and a session still on the old steps ignores its turn.
   (`git merge-tree --write-tree`). A git command that fails or is unsupported stops the job; it never counts as a
   pass.
 
+## 0.4.1
+
+Run `river update` in each repo.
+
+- Intakes accept an OpenCode `provider/model` id as well as a Claude model in `intake.md`. A Claude model runs the
+  intake on Claude Code; an OpenCode model runs it on OpenCode with `--model`.
+
 ## 0.4.0
 
 Run `river update` in each repo.
