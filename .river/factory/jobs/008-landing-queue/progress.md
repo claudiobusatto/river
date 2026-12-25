@@ -1,0 +1,5 @@
+- [x] Read the spec, build.md and round-2 note (5 min)
+- [x] Merge main into the branch and resolve conflicts (10 min) @ 2026-12-25T19:42:52Z
+- [x] Rebuild both factory.cjs bundles (3 min)
+- [x] Run engine and root CHECKS (8 min)
+- [x] Restore local npm shim, commit merge and update build.md (5 min)

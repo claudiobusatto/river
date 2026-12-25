@@ -1,0 +1,76 @@
+{
+  "version": 1,
+  "stages": {
+    "triage": {
+      "worker": "triager",
+      "next": "spec"
+    },
+    "spec": {
+      "worker": "spec-writer",
+      "next": "build"
+    },
+    "build": {
+      "worker": "builder",
+      "checks": true,
+      "next": "review"
+    },
+    "review": {
+      "workers": [
+        "security-reviewer",
+        "ux-reviewer",
+        "ui-reviewer",
+        "code-reviewer"
+      ],
+      "maxReworks": 2,
+      "next": {
+        "changes": "build",
+        "pass": "approve"
+      }
+    },
+    "approve": {
+      "worker": "approver",
+      "next": {
+        "approve": "land",
+        "escalate": "human"
+      }
+    }
+  },
+  "workers": {
+    "triager": {
+      "kind": "triager"
+    },
+    "spec-writer": {
+      "kind": "spec-writer"
+    },
+    "builder": {
+      "kind": "builder"
+    },
+    "estimator": {
+      "kind": "estimator"
+    },
+    "verifier": {
+      "kind": "verifier"
+    },
+    "approver": {
+      "kind": "approver"
+    },
+    "retro": {
+      "kind": "retro"
+    },
+    "scorer": {
+      "kind": "scorer"
+    },
+    "security-reviewer": {
+      "kind": "reviewer"
+    },
+    "ux-reviewer": {
+      "kind": "reviewer"
+    },
+    "ui-reviewer": {
+      "kind": "reviewer"
+    },
+    "code-reviewer": {
+      "kind": "reviewer"
+    }
+  }
+}

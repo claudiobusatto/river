@@ -26,3 +26,12 @@ Evidence from past jobs' retrospectives, not rules. Agents read it as hints and 
 - 006-pr-thread-rework [review-miss] factory: a verifier should not PASS an acceptance criterion whose own evidence names an unresolved gap; round 1 passed a skill jump that two reviewers later flagged as major.
 - 006-pr-thread-rework [review-miss] factory: every stop or failure branch in a workflow prompt should name the person's next action, not only the state it sets; reviewers found several such stops with none.
 - 006-pr-thread-rework [review-miss] Edit both SKILL.md copies together and diff their shared thread-rework sections before review; the same jump and clause gaps had to be fixed in each copy.
+- 007-pr-base-sync [tooling] When the approver sees a landing conflict, re-run the checks on the resolved tree before approving. Otherwise the reviewed code is not the code that lands.
+- 007-pr-base-sync [tooling] factory: a spec whose tool pushes to shared remotes should require one live run against a real remote, recorded as a human-run step, not only fakes.
+- 007-pr-base-sync [tooling] Bundles rebuilt from source add most of the high-risk line count; resolve conflicts by rebuilding and list the rebuild as its own step in the plan.
+- 008-landing-queue [check-gap] factory: a risk rule flagging any manifest edit escalates release jobs whose only manifest change is a version bump; exempt or separately score version-only edits.
+- 008-landing-queue [check-gap] factory: a diff-based test guard searching for literal skip calls matches fixture text inside string literals; build fixture text at runtime instead of weakening the guard.
+- 008-landing-queue [check-gap] In a pid liveness check treat only EPERM as alive: process.kill throws ERR_INVALID_ARG_TYPE above int32, which a not-ESRCH rule reads as alive forever.
+- 008-landing-queue [tooling] factory: rebuilt committed bundles inflate `lines changed` in the risk score, so every job that edits bundled sources scores high; exclude generated bundle paths from diff-size risk.
+- 008-landing-queue [tooling] factory: a rework that only merges the base branch with no source change re-runs full review and re-escalates on the same unchanged risk score; carry the existing approval instead.
+- 008-landing-queue [tooling] In this repo the default root CHECKS need an uncommitted worktree-local npm shim; merging the base branch resets it, so restore it after the merge and never commit it.

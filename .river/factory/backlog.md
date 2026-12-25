@@ -55,7 +55,21 @@ Indented lines under an item are part of it: details the spec-writer must follow
   - Acceptance: it only touches `pr-open` jobs whose branch is behind the base. It merges the base in, runs the checks and pushes without force.
   - Acceptance: it pushes nothing when the checks fail, when there is a conflict, or when the remote branch has commits the local one lacks. The job then goes to needs-human with the reason.
   - Acceptance: a job that another session is working on is skipped, and running the command twice in a row changes nothing the second time.
-- [ ] Prove that a bugfix job's test catches the bug
+- [x] Land approved jobs one at a time, and keep the approval when a merge conflict is resolved → 008-landing-queue
+  - Today a conflict sends an approved job to needs-human. A person starts the rework, a full review round runs, and the engine always asks the person again (`conflict-rework`). Nothing holds the base branch meanwhile, so another job can land and cause the next conflict.
+  - Approved jobs wait in a landing queue, in approval order. Only the first one may resolve conflicts and land. Other jobs keep building and reviewing.
+  - The turn needs its own marker. `factory/.lock` goes stale after 10 minutes and also blocks claiming work, so it is still held only for the short steps that need it today.
+  - Acceptance: when the job whose turn it is conflicts, the builder merges the current base branch into it without a person. No other job lands until this one lands or stops.
+  - Acceptance: after a resolution the checks run, and one reviewer reads only what the resolution changed (for example `git show --remerge-diff`), with the spec as context. When both pass, the job lands on its original approval, with no new full review round.
+  - Acceptance: the job goes to needs-human, and gives up its turn, when the resolution is unfinished, the checks fail after the usual fix attempts, the reviewer objects, tests were removed or skipped, or the resolution touches a protected or `alwaysEscalate` path that the approved diff did not touch. The note says why and what to do next.
+  - Acceptance: only an approval already given is kept, by a person or by the approver within the repo's autonomy level. A job that was never approved, or whose code changed for any reason other than the resolution, needs a new approval.
+  - Acceptance: a session that dies during its turn does not block the queue for ever, and a live session with a long resolution never loses its turn. `/factory resume` can continue the job.
+  - Acceptance: with two approved jobs that conflict with each other, both land with one approval each and at most one resolution each. An engine test proves it.
+  - Acceptance: the engine's `next` decides these transitions from facts, for built-in and custom plans, with tests for each one. The audit trail records the wait, the resolution and the kept approval.
+  - Both merge modes follow this. In `pr` mode the turn ends when the branch is pushed, and conflicts of a `pr-open` job found by `sync-prs` stay as they are.
+  - This relaxes a deliberate rule: a job can land with conflict edits that no person has seen. Say so in FOUNDATIONS.md and CHANGELOG.md.
+  - Change `core/` and `engine/`, never the generated `.claude/` and `.opencode/` copies.
+- [x] Prove that a bugfix job's test catches the bug → 009-bugfix-test-proof
   - Triage or the spec marks a job as a bugfix, and the spec names its regression test. Other jobs run as they do today.
   - Acceptance: the factory runs that test with the branch's test files on the base's code and records that it fails, then on the branch and records that it passes.
   - Acceptance: a test that passes on the base sends the job back to the builder as a change request.

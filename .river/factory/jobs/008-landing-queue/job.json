@@ -1,0 +1,92 @@
+{
+  "id": "008-landing-queue",
+  "title": "Land approved jobs one at a time, and keep the approval when a merge conflict is resolved",
+  "feature": "Land approved jobs one at a time, and keep the approval when a merge conflict is resolved\n  - Today a conflict sends an approved job to needs-human. A person starts the rework, a full review round runs, and the engine always asks the person again (`conflict-rework`). Nothing holds the base branch meanwhile, so another job can land and cause the next conflict.\n  - Approved jobs wait in a landing queue, in approval order. Only the first one may resolve conflicts and land. Other jobs keep building and reviewing.\n  - The turn needs its own marker. `factory/.lock` goes stale after 10 minutes and also blocks claiming work, so it is still held only for the short steps that need it today.\n  - Acceptance: when the job whose turn it is conflicts, the builder merges the current base branch into it without a person. No other job lands until this one lands or stops.\n  - Acceptance: after a resolution the checks run, and one reviewer reads only what the resolution changed (for example `git show --remerge-diff`), with the spec as context. When both pass, the job lands on its original approval, with no new full review round.\n  - Acceptance: the job goes to needs-human, and gives up its turn, when the resolution is unfinished, the checks fail after the usual fix attempts, the reviewer objects, tests were removed or skipped, or the resolution touches a protected or `alwaysEscalate` path that the approved diff did not touch. The note says why and what to do next.\n  - Acceptance: only an approval already given is kept, by a person or by the approver within the repo's autonomy level. A job that was never approved, or whose code changed for any reason other than the resolution, needs a new approval.\n  - Acceptance: a session that dies during its turn does not block the queue for ever, and a live session with a long resolution never loses its turn. `/factory resume` can continue the job.\n  - Acceptance: with two approved jobs that conflict with each other, both land with one approval each and at most one resolution each. An engine test proves it.\n  - Acceptance: the engine's `next` decides these transitions from facts, for built-in and custom plans, with tests for each one. The audit trail records the wait, the resolution and the kept approval.\n  - Both merge modes follow this. In `pr` mode the turn ends when the branch is pushed, and conflicts of a `pr-open` job found by `sync-prs` stay as they are.\n  - This relaxes a deliberate rule: a job can land with conflict edits that no person has seen. Say so in FOUNDATIONS.md and CHANGELOG.md.\n  - Change `core/` and `engine/`, never the generated `.claude/` and `.opencode/` copies.",
+  "branch": "factory/008-landing-queue",
+  "builder": "a6b1eb92c056f9543",
+  "stage": "merged",
+  "round": 3,
+  "reworksLeft": 2,
+  "checkFixes": 0,
+  "reviews": {
+    "security": "PASS",
+    "ux": "PASS",
+    "ui": "PASS",
+    "code": "PASS"
+  },
+  "history": [
+    {
+      "round": 1,
+      "reviews": {
+        "security": "CHANGES",
+        "ux": "CHANGES",
+        "ui": "PASS",
+        "code": "CHANGES",
+        "tests": "CHANGES"
+      },
+      "verify": "PASS"
+    },
+    {
+      "round": 2,
+      "reviews": {
+        "security": "PASS",
+        "ux": "PASS",
+        "ui": "PASS",
+        "code": "PASS",
+        "human": "CHANGES"
+      },
+      "verify": "PASS"
+    }
+  ],
+  "decision": "ESCALATE",
+  "note": "Stored risk is `high`, which no autonomy level approves; all round-3 reviews PASS and the checks pass.",
+  "started": "2026-12-25T11:38:24Z",
+  "updated": "2026-12-25T19:54:52Z",
+  "models": {
+    "triager": "haiku",
+    "spec-writer": "opus",
+    "builder": "opus",
+    "estimator": "haiku"
+  },
+  "estimateMin": 1830,
+  "checks": [
+    {
+      "command": "npm ci",
+      "exitCode": 0
+    },
+    {
+      "command": "npm test",
+      "exitCode": 0
+    },
+    {
+      "command": "npm run typecheck",
+      "exitCode": 0
+    },
+    {
+      "command": "npm run build",
+      "exitCode": 0
+    }
+  ],
+  "verify": "PASS",
+  "builtAt": "2026-12-25T18:05:00Z",
+  "retro": {
+    "stages": [
+      "needs-human",
+      "merged"
+    ],
+    "category": "tooling",
+    "at": "2026-12-25T19:54:52Z"
+  },
+  "approvedBy": "human",
+  "risk": {
+    "level": "high",
+    "reasons": [
+      "sensitive path (package.json): package.json",
+      "2 rework rounds",
+      "8032 lines changed",
+      "5 test files changed",
+      "touches config or dependency files"
+    ]
+  },
+  "mergedAt": "2026-12-25T19:54:19Z"
+}
