@@ -475,6 +475,15 @@ export const REASONS = [
   'gate',
   'gate-rework',
   'no-approval',
+  'approval-outdated',
+  'merge-clean',
+  'merge-conflict',
+  'resolve-conflict',
+  'resolution-unfinished',
+  'resolution-guarded-path',
+  'resolution-checked',
+  'resolution-rejected',
+  'approval-kept',
 ] as const
 export type Reason = (typeof REASONS)[number]
 
@@ -494,6 +503,11 @@ export const HUMAN_REASONS: readonly Reason[] = [
   'failed',
   'gate',
   'no-approval',
+  'approval-outdated',
+  'merge-conflict',
+  'resolution-unfinished',
+  'resolution-guarded-path',
+  'resolution-rejected',
 ]
 
 export interface Counters {
@@ -510,9 +524,16 @@ export interface NextResult {
   checkFixes: number
   reworkCounts?: Record<string, number>
   gate?: { stage: string; ask: string }
+  // Who reads a conflict resolution, only with `resolution-checked`.
+  reviewer?: string
 }
 
-export const STAGES_IN = ['new', 'triage', 'spec', 'build', 'review', 'approve', 'land', 'command:approve', 'command:rework'] as const
+// The steps of an approved job whose turn it is to land. The colon keeps them apart from the stages of a custom plan.
+export const LAND_STAGES = ['land:merge', 'land:resolve', 'land:review'] as const
+type LandStage = (typeof LAND_STAGES)[number]
+const isLandStage = (v: unknown): v is LandStage => (LAND_STAGES as readonly unknown[]).includes(v)
+
+export const STAGES_IN = ['new', 'triage', 'spec', 'build', 'review', 'approve', 'land', 'command:approve', 'command:rework', ...LAND_STAGES] as const
 type StageIn = (typeof STAGES_IN)[number]
 
 const FACT_KEYS = [
@@ -540,7 +561,14 @@ const FACT_KEYS = [
   'reworkCounts',
   'gateStop',
   'gateAnswer',
+  'approval',
+  'changed',
+  'merge',
+  'resolved',
+  'resolution',
+  'resolutionReview',
 ] as const
+const LAND_FACTS = ['approval', 'changed', 'merge', 'resolved', 'resolution', 'resolutionReview'] as const
 const CUSTOM_ONLY_FACTS = ['reworkCounts', 'gateStop', 'gateAnswer', 'decisions'] as const
 
 type Facts = Record<string, unknown>
@@ -645,7 +673,8 @@ function validateNewCheckFacts(plan: StagePlan, f: Facts, builtin: boolean): voi
   const stageName = f.stage
   const checksStage =
     typeof stageName === 'string' &&
-    (builtin ? stageName === 'build' : hasOwn(plan.stages, stageName) && plan.stages[stageName].checks === true)
+    (stageName === 'land:resolve' ||
+      (builtin ? stageName === 'build' : hasOwn(plan.stages, stageName) && plan.stages[stageName].checks === true))
   if (!checksStage) throw new FactError(`fact ${key} is only for a stage with checks: true`)
   let failedIndex: number | null
   try {
@@ -687,9 +716,63 @@ function route(plan: StagePlan, input: unknown): NextResult {
       throw new FactError(`fact ${key} is not known`)
     if (!builtin && key === 'verify') throw new FactError('fact verify is not known')
     if (!builtin && key === 'scenarios') throw new FactError('fact scenarios is not known')
+    if (!isLandStage(f.stage) && (LAND_FACTS as readonly string[]).includes(key))
+      throw new FactError(`fact ${key} is only for a landing stage: ${LAND_STAGES.join(', ')}`)
   }
   validateNewCheckFacts(plan, f, builtin)
   return builtin ? routeBuiltin(plan, f) : routeCustom(plan, f)
+}
+
+type LandAnswer = { next: string; reason: Reason; checkFixes?: number; reviewer?: string }
+
+// Who reads a conflict resolution: the code reviewer when the plan has one, else the plan's first reviewer.
+function resolutionReviewer(plan: StagePlan): string {
+  const reviewers = Object.values(plan.stages)
+    .filter((stage) => stageKind(plan, stage) === 'reviewer')
+    .flatMap(stageWorkers)
+  return reviewers.includes('code-reviewer') ? 'code-reviewer' : (reviewers[0] ?? 'code-reviewer')
+}
+
+// The landing of an approved job, the same for every plan. A conflict is resolved once per approval, and the approval
+// is kept only when the checks passed and one reviewer accepted the resolution.
+function routeLanding(plan: StagePlan, f: Facts, stage: LandStage, checkFixes: number): LandAnswer {
+  const human = (reason: Reason): LandAnswer => ({ next: 'human', reason })
+  if ('failed' in f && flag(f, 'failed')) return human('failed')
+
+  // A malformed fact is an error also where an earlier rule makes it unnecessary.
+  const given = <T>(key: string, read: () => T): T | undefined => (hasOwn(f, key) ? read() : undefined)
+  const resolution = () => oneOf(f, 'resolution', ['done', 'unfinished'] as const)
+  const merge = () => oneOf(f, 'merge', ['clean', 'conflict'] as const)
+  const verdict = () => oneOf(f, 'resolutionReview', ['PASS', 'CHANGES'] as const)
+  given('resolution', resolution)
+  given('merge', merge)
+  given('resolutionReview', verdict)
+  for (const key of ['resolved', 'testsChanges', 'guardedPaths']) given(key, () => flag(f, key))
+
+  const approval = oneOf(f, 'approval', ['human', 'approver', 'none'] as const)
+  const changed = flag(f, 'changed')
+  const autonomy = level(f)
+  if (approval === 'none') return human('no-approval')
+  if (changed) return human('approval-outdated')
+  if (approval === 'approver' && autonomy === 1) return human('autonomy-guard')
+
+  // `land:merge` needs no fact about a resolution, but one that says no still stops the job.
+  const needed = (key: string): boolean => stage !== 'land:merge' || hasOwn(f, key)
+  if ((stage === 'land:resolve' || hasOwn(f, 'resolution')) && resolution() === 'unfinished') return human('resolution-unfinished')
+  if (needed('testsChanges') && flag(f, 'testsChanges')) return human('tests-removed')
+  if (needed('guardedPaths') && flag(f, 'guardedPaths')) return human('resolution-guarded-path')
+  if (stage === 'land:merge') {
+    if (hasOwn(f, 'resolutionReview') && verdict() === 'CHANGES') return human('resolution-rejected')
+    if (merge() === 'clean') return { next: 'land', reason: 'merge-clean' }
+    if (flag(f, 'resolved')) return human('merge-conflict')
+    return { next: 'land:resolve', reason: 'resolve-conflict', checkFixes: 0 }
+  }
+  if (stage === 'land:resolve') {
+    const failedIndex = failedCheckIndex(f)
+    if (failedIndex !== null) return outcomeForFailedChecks(stage, f, failedIndex, checkFixes)
+    return { next: 'land:review', reason: 'resolution-checked', reviewer: resolutionReviewer(plan) }
+  }
+  return verdict() === 'PASS' ? { next: 'land', reason: 'approval-kept' } : human('resolution-rejected')
 }
 
 function routeBuiltin(plan: StagePlan, f: Facts): NextResult {
@@ -720,6 +803,7 @@ function routeBuiltin(plan: StagePlan, f: Facts): NextResult {
     if (!flag(f, 'hasBuild')) return go(stages.triage.next, 'rework-spec')
     return go(stages.review.next.changes, 'rework', { reworksLeft: max, checkFixes: 0 })
   }
+  if (isLandStage(stage)) return { ...c, ...routeLanding(plan, f, stage, c.checkFixes) }
   if (failed) return human('failed')
   if (stage === 'land') throw new FactError('stage land has no next stage: land ends the job')
 
@@ -849,7 +933,7 @@ function approvedInLatestRound(f: Facts): boolean {
 
 function routeCustom(plan: StagePlan, f: Facts): NextResult {
   const names = Object.keys(plan.stages)
-  const allowed: string[] = [...names, 'new', 'land', 'command:approve', 'command:rework']
+  const allowed: string[] = [...names, 'new', 'land', 'command:approve', 'command:rework', ...LAND_STAGES]
   const stageName = oneOf(f, 'stage', allowed)
   const failed = 'failed' in f ? flag(f, 'failed') : false
 
@@ -895,6 +979,7 @@ function routeCustom(plan: StagePlan, f: Facts): NextResult {
     })
     return go(builder?.[0] ?? plan.start ?? null, 'rework', { reworkCounts: reset, checkFixes: 0 })
   }
+  if (isLandStage(stageName)) return { round, checkFixes, reworkCounts, ...routeLanding(plan, f, stageName, checkFixes) }
   if (failed) return go('human', 'failed')
   if (stageName === 'land') throw new FactError('stage land has no next stage: land ends the job')
 

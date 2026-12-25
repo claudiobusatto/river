@@ -91,9 +91,51 @@ interface Row {
   custom?: boolean
   reworkCounts?: Record<string, number>
   gate?: { stage: string; ask: string }
+  reviewer?: string
 }
 
+// Job 008: the landing of an approved job. One case per row of the table, for the built-in plan and a custom one.
+const landOk = { approval: 'approver', changed: false, autonomy: 3 }
+const guardsOk = { testsChanges: false, guardedPaths: false }
+const resolveOk = { stage: 'land:resolve', ...landOk, ...guardsOk, resolution: 'done' }
+const reviewOk = { stage: 'land:review', ...landOk, ...guardsOk }
+type LandCase = [name: string, facts: Record<string, unknown>, next: string, reason: string, checkFixes?: number, reviewer?: string]
+const landCases: LandCase[] = [
+  ...['land:merge', 'land:resolve', 'land:review'].flatMap((stage): LandCase[] => [
+    [`${stage} failed`, { stage, failed: true }, 'human', 'failed'],
+    [`${stage} without an approval`, { stage, approval: 'none', changed: true, autonomy: 1 }, 'human', 'no-approval'],
+    [`${stage} with other code`, { stage, approval: 'approver', changed: true, autonomy: 1 }, 'human', 'approval-outdated'],
+    [`${stage} by the approver at level 1`, { stage, ...landOk, autonomy: 1 }, 'human', 'autonomy-guard'],
+  ]),
+  ['a clean merge', { stage: 'land:merge', ...landOk, merge: 'clean' }, 'land', 'merge-clean'],
+  ['a clean merge at level 1 that a person approved', { stage: 'land:merge', ...landOk, approval: 'human', autonomy: 1, merge: 'clean' }, 'land', 'merge-clean'],
+  ['the first conflict', { stage: 'land:merge', ...landOk, merge: 'conflict', resolved: false }, 'land:resolve', 'resolve-conflict', 0],
+  ['a second conflict', { stage: 'land:merge', ...landOk, merge: 'conflict', resolved: true }, 'human', 'merge-conflict'],
+  ['an unfinished resolution', { ...resolveOk, resolution: 'unfinished', testsChanges: true, guardedPaths: true }, 'human', 'resolution-unfinished'],
+  ['a resolution that lost tests', { ...resolveOk, testsChanges: true, guardedPaths: true }, 'human', 'tests-removed'],
+  ['a resolution of a guarded path', { ...resolveOk, guardedPaths: true }, 'human', 'resolution-guarded-path'],
+  ['a failed check', { ...resolveOk, checks: [0, 1, null] }, 'land:resolve', 'checks-failed', 2],
+  ['a failed check that the base passes', { ...resolveOk, checks: [1], baseChecks: [0] }, 'land:resolve', 'checks-failed', 2],
+  ['a failed check after 2 fixes', { ...resolveOk, checkFixes: 2, checks: [1] }, 'human', 'checks-failed-after-fixes', 2],
+  ['an infra failure', { ...resolveOk, checks: [1], infraRetries: 0 }, 'land:resolve', 'checks-infra-retry'],
+  ['an infra failure after a retry', { ...resolveOk, checks: [1], infraRetries: 1 }, 'human', 'infra'],
+  ['a broken base', { ...resolveOk, checks: [1], baseChecks: [1] }, 'human', 'base-broken'],
+  ['a checked resolution', { ...resolveOk, checks: [0, 0] }, 'land:review', 'resolution-checked', 1, 'code-reviewer'],
+  ['tests lost at the review', { ...reviewOk, testsChanges: true, guardedPaths: true }, 'human', 'tests-removed'],
+  ['a guarded path at the review', { ...reviewOk, guardedPaths: true, resolutionReview: 'PASS' }, 'human', 'resolution-guarded-path'],
+  ['a rejected resolution', { ...reviewOk, resolutionReview: 'CHANGES' }, 'human', 'resolution-rejected'],
+  ['an accepted resolution', { ...reviewOk, resolutionReview: 'PASS' }, 'land', 'approval-kept'],
+]
+const landRows: Row[] = landCases.flatMap(([name, facts, next, reason, checkFixes = 1, reviewer]) => {
+  const common = { next, reason, counters: { checkFixes }, ...(reviewer ? { reviewer } : {}) }
+  return [
+    { ...common, name: `008 ${name}`, facts: { ...counters, checkFixes: 1, ...facts } },
+    { ...common, name: `008 custom plan: ${name}`, plan: gatePlan, custom: true, reworkCounts: { review: 1 }, facts: { round: 1, checkFixes: 1, reworkCounts: { review: 1 }, ...facts } },
+  ]
+})
+
 const rows: Row[] = [
+  ...landRows,
   { name: 'new job', facts: { stage: 'new' }, next: 'triage', reason: 'start', counters: { round: 0, reworksLeft: 2, checkFixes: 0 } },
   { name: 'triage ready', facts: { stage: 'triage', ...counters, verdict: 'ready' }, next: 'spec', reason: 'triage-ready' },
   { name: 'triage needs-criteria', facts: { stage: 'triage', ...counters, verdict: 'needs-criteria' }, next: 'human', reason: 'triage-stopped' },
@@ -306,6 +348,7 @@ describe('AC-5: every transition of today\'s loop', () => {
           checkFixes: 0,
           reworkCounts: row.reworkCounts ?? {},
           ...(row.gate ? { gate: row.gate } : {}),
+          ...(row.reviewer ? { reviewer: row.reviewer } : {}),
           ...(row.counters ?? {}),
         }
       : {
@@ -314,6 +357,7 @@ describe('AC-5: every transition of today\'s loop', () => {
           round: 1,
           reworksLeft: 2,
           checkFixes: 0,
+          ...(row.reviewer ? { reviewer: row.reviewer } : {}),
           ...(row.counters ?? {}),
         }
     expect(result).toEqual(expected as never)
@@ -1009,5 +1053,87 @@ describe('061: the scorer worker in new and old plans', () => {
     const old = JSON.parse(JSON.stringify(planFromSettings({})))
     delete old.workers.scorer
     expect(parsePlan(JSON.stringify(old))).toEqual({ plan: old })
+  })
+})
+
+describe('008: landing an approved job', () => {
+  const customFacts = { round: 1, checkFixes: 0, reworkCounts: { review: 0 } }
+
+  test('no facts reach land without an approval, with other code, a guard set, or without a passed review', () => {
+    const options: [string, unknown[]][] = [
+      ['stage', ['land:merge', 'land:resolve', 'land:review']],
+      ['approval', ['human', 'approver', 'none', undefined]],
+      ['changed', [true, false, undefined]],
+      ['autonomy', [1, 3, undefined]],
+      ['merge', ['clean', 'conflict', undefined]],
+      ['resolved', [true, false, undefined]],
+      ['resolution', ['done', 'unfinished', undefined]],
+      ['testsChanges', [true, false, undefined]],
+      ['guardedPaths', [true, false, undefined]],
+      ['checks', [[0], [1], undefined]],
+      ['resolutionReview', ['PASS', 'CHANGES', undefined]],
+    ]
+    let landed = 0
+    const wrong: unknown[] = []
+    const walk = (at: number, f: Record<string, unknown>): void => {
+      if (at < options.length) {
+        const [key, values] = options[at]!
+        for (const v of values) walk(at + 1, v === undefined ? f : { ...f, [key]: v })
+        return
+      }
+      const approved = f.changed === false && (f.approval === 'human' ? f.autonomy !== undefined : f.approval === 'approver' && f.autonomy === 3)
+      const guarded = f.testsChanges === true || f.guardedPaths === true || f.resolution === 'unfinished' || f.resolutionReview === 'CHANGES'
+      const ready =
+        f.stage === 'land:merge'
+          ? f.merge === 'clean'
+          : f.stage === 'land:review' && f.testsChanges === false && f.guardedPaths === false && f.resolutionReview === 'PASS'
+      for (const [p, more] of [[plan, counters], [gatePlan, customFacts]] as const) {
+        const r = nextStep(p, { ...more, ...f })
+        const lands = 'next' in r && r.next === 'land'
+        if (lands) landed++
+        if (lands !== (approved && !guarded && ready)) wrong.push([f, r])
+      }
+    }
+    walk(0, {})
+    expect(wrong.slice(0, 3)).toEqual([])
+    expect(landed).toBeGreaterThan(0)
+  }, 60_000)
+
+  test('missing and malformed facts are errors that name the fact', () => {
+    const cases: [Record<string, unknown>, string][] = [
+      [{ stage: 'land:merge', changed: false, autonomy: 3, merge: 'clean' }, 'approval'],
+      [{ stage: 'land:merge', approval: 'human', autonomy: 3, merge: 'clean' }, 'changed'],
+      [{ stage: 'land:merge', approval: 'human', changed: false, merge: 'clean' }, 'autonomy'],
+      [{ stage: 'land:merge', ...landOk }, 'merge'],
+      [{ stage: 'land:merge', ...landOk, merge: 'conflict' }, 'resolved'],
+      [{ stage: 'land:merge', ...landOk, approval: 'none', merge: 'yes' }, 'merge'],
+      [{ stage: 'land:merge', ...landOk, approval: 'APPROVE' }, 'approval'],
+      [{ stage: 'land:merge', ...landOk, changed: 'false' }, 'changed'],
+      [{ stage: 'land:resolve', ...landOk, ...guardsOk, checks: [0] }, 'resolution'],
+      [{ ...resolveOk }, 'checks'],
+      [{ ...resolveOk, testsChanges: undefined, checks: [0] }, 'testsChanges'],
+      [{ ...reviewOk }, 'resolutionReview'],
+      [{ ...reviewOk, resolutionReview: 'pass' }, 'resolutionReview'],
+      [{ ...reviewOk, resolutionReview: 'PASS', extra: 1 }, 'extra'],
+      [{ stage: 'land:merge', ...landOk, merge: 'clean', baseChecks: [0] }, 'baseChecks'],
+    ]
+    for (const [facts, name] of cases)
+      for (const [p, more] of [[plan, counters], [gatePlan, customFacts]] as const) {
+        const r = nextStep(p, { ...more, ...facts })
+        expect([name, 'error' in r && r.error.includes(name)]).toEqual([name, true])
+      }
+    // The landing facts mean nothing to another stage.
+    for (const key of ['approval', 'changed', 'merge', 'resolved', 'resolution', 'resolutionReview'])
+      expect(nextStep(plan, { ...approveFacts, [key]: true })).toEqual({ error: expect.stringContaining(`fact ${key} is only for a landing stage`) })
+  })
+
+  test('the reviewer: the code reviewer, else the first one of the plan, else the built-in', () => {
+    const facts = { ...resolveOk, checks: [0] }
+    const of = (p: StagePlan, more: object) => (nextStep(p, { ...more, ...facts }) as { reviewer?: string }).reviewer
+    expect(of(plan, counters)).toBe('code-reviewer')
+    expect(of(custom, counters)).toBe('security-reviewer')
+    expect(of(twoLoopPlan, { round: 1, checkFixes: 0, reworkCounts: { review: 0, security: 0 } })).toBe('code-reviewer')
+    const none = customPlan('build', { build: { worker: 'builder', next: 'land' } }, { builder: { kind: 'builder' } })
+    expect(of(none, { round: 1, checkFixes: 0, reworkCounts: {} })).toBe('code-reviewer')
   })
 })

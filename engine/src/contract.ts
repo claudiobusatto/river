@@ -23,9 +23,9 @@ function output(kind: WorkerKind, key: string): string[] {
       ]
     case 'reviewer':
       return [
-        `Write only your review file: \`factory/jobs/<id>/round-<N>/review-${key}.md\`, at the absolute path the message gives you. Do not change code and do not write any other file.`,
+        `Write only your review file: \`factory/jobs/<id>/round-<N>/review-${key}.md\`, at the absolute path the message gives you (in a resolution review, the file that message names). Do not change code and do not write any other file.`,
         'The first line of the file is exactly `VERDICT: PASS` or `VERDICT: CHANGES`. An unresolved `blocker` or `major` finding means `VERDICT: CHANGES`.',
-        'Read `spec.md`, `build.md` and the diff (`git diff main...factory/<id>`), and your own review of the round before. Apply the `## Review: ' +
+        'Read `spec.md`, `build.md` and the diff (`git diff main...factory/<id>`), and your own review of the round before. In a resolution review, read only `spec.md` and the diff the message names. Apply the `## Review: ' +
           key +
           '` section of the constitution when it has one.',
       ]
