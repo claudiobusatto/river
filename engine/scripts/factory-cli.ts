@@ -226,7 +226,7 @@ function printLanding() {
   const result = runLanding(args)
   if (result.ok) process.stdout.write(result.stdout)
   else {
-    console.error(`landing: ${result.error ?? 'failed'}`)
+    console.error(result.error ?? 'failed')
     process.exitCode = 1
   }
 }

@@ -40,11 +40,14 @@ describe.each(SKILLS)('%s', (path) => {
       'Append the `approved` line',
       'Run `landing join`',
       'append the `landing-queued` line with the number of ids',
+      'When `ahead` is not empty, set `note` in `job.json` to `waiting to land after <the first id of ahead>` and tell the user which job is ahead, before the first `take`.',
       "Run `landing take '<job id>' '<repo root>' --wait 540` (Bash timeout 600000) again and again",
       'Do not hold the lock meanwhile',
       'set `note` to `waiting to land after <the first id of ahead>`',
       'the `id` and `pid` of the holder',
       'continue that session or close it',
+      'when `holder.host` is another host, say that if that host is gone the way out is `/factory resume <holder id>` on this host',
+      'When `holder` is null, say that the job ahead has not taken the turn yet.',
       '**Check the approval.** Take the lock (`mkdir factory/.lock`) and run `landing inspect`. When `turn` is false, release the lock and go back to 2.',
       'When `approval` is `none` or `changed` is true, call `next`',
       '**Stop** as it answers, without merging',
@@ -59,6 +62,11 @@ describe.each(SKILLS)('%s', (path) => {
       '**Leave.** Run `landing leave` when the job lands or stops',
     ])
       expect(queue).toContain(phrase)
+    const joinStep = queue.slice(queue.indexOf('1. **Join.**'), queue.indexOf('2. **Wait for the turn.**'))
+    expect(joinStep).toContain('Run `landing join`')
+    expect(joinStep).toContain(
+      'When `ahead` is not empty, set `note` in `job.json` to `waiting to land after <the first id of ahead>` and tell the user which job is ahead, before the first `take`.',
+    )
     let at = -1
     for (const heading of [
       '1. **Join.**',
@@ -294,6 +302,6 @@ describe('AC-15: docs state the relaxed rule and version 0.5.0', () => {
     expect(readme).toContain('When its base merge conflicts, the builder resolves the conflict')
     expect(readme).toContain('A resolution stops at `needs-human` and gives up its turn when')
     expect(readme).toContain('to free a stuck turn, continue that session or close it')
-    expect(readme).toContain('/factory resume <id>')
+    expect(readme).toContain('/factory resume <holder id>')
   })
 })

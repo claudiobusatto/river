@@ -1457,14 +1457,17 @@ checking the resolution and reviewing it never hold `factory/.lock`.
 1. **Join.** In one write of `job.json`: set `approval` (`by` as the caller says, `at` the current UTC time, `head` the
    approved commit as the caller says), remove `approvalHead` and `resolution`, clear `note`, and set stage `approve`.
    Append the `approved` line. Run `landing join`. It prints `{"joined":true,"ahead":[<ids>]}`: append the
-   `landing-queued` line with the number of ids.
+   `landing-queued` line with the number of ids. When `ahead` is not empty, set `note` in `job.json` to
+   `waiting to land after <the first id of ahead>` and tell the user which job is ahead, before the first `take`.
    If it says that another live session has the job, that session lands it: change nothing more, name that session to the
    user and stop.
 2. **Wait for the turn.** Run `landing take '<job id>' '<repo root>' --wait 540` (Bash timeout 600000) again and again
-   until it prints `{"turn":true}`. Do not hold the lock meanwhile. On `{"turn":false,"ahead":[…],"holder":{…}}`, set `note`
-   to `waiting to land after <the first id of ahead>` and tell the user, once per holder: which job is ahead, the `id` and
-   `pid` of the holder, and that a session that is open but idle keeps its turn, so continue that session or close it.
-   When the turn comes, clear `note` and append the `landing-turn` line.
+   until it prints `{"turn":true}`. Do not hold the lock meanwhile. On `{"turn":false,"ahead":[…],"holder":…}`, set
+   `note` to `waiting to land after <the first id of ahead>` and tell the user, once per holder: which job is ahead. When
+   `holder` is not null, also give the `id` and `pid` of the holder, and say that a session that is open but idle keeps
+   its turn, so continue that session or close it; when `holder.host` is another host, say that if that host is gone the
+   way out is `/factory resume <holder id>` on this host. When `holder` is null, say that the job ahead has not taken the
+   turn yet. When the turn comes, clear `note` and append the `landing-turn` line.
 3. **Check the approval.** Take the lock (`mkdir factory/.lock`) and run `landing inspect`. When `turn` is false, release
    the lock and go back to 2. When `approval` is `none` or `changed` is true, call `next` with
    `{"stage":"land:merge","approval":"<approval>","changed":<changed>,"autonomy":<1 to 5>,` and the counters`}` and

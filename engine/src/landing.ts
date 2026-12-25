@@ -123,6 +123,10 @@ export interface ProcState {
 
 export const REUSE_SLACK_MS = 60_000
 
+// The highest pid `process.kill` takes (a signed 32-bit integer).
+export const MAX_PID = 2_147_483_647
+export const isPid = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 1 && v <= MAX_PID
+
 // Alive unless it is certain that the session is gone. There is no time limit, so a long resolution keeps its turn.
 export function isAlive(owner: Owner & { written: string }, host: string, state: (pid: number) => ProcState): boolean {
   if (owner.host !== host) return true
@@ -150,12 +154,12 @@ export function parseEntry(raw: unknown, isJobId: (id: string) => boolean): Entr
   if (!isObject(raw)) return undefined
   const { id, approvedAt, pid, host, written } = raw
   if (typeof id !== 'string' || !isJobId(id) || !isUtcTime(approvedAt) || !isUtcTime(written)) return undefined
-  if (typeof pid !== 'number' || !Number.isSafeInteger(pid) || pid < 1) return undefined
+  if (!isPid(pid)) return undefined
   if (typeof host !== 'string' || host === '' || host.length > 300) return undefined
   return { id, approvedAt, pid, host, written }
 }
 
-const sameClaim = (a: Entry, b: Entry): boolean => a.id === b.id && a.approvedAt === b.approvedAt && sameOwner(a, b)
+export const sameClaim = (a: Entry, b: Entry): boolean => a.id === b.id && a.approvedAt === b.approvedAt && sameOwner(a, b)
 
 export function byApproval(a: Pick<Entry, 'id' | 'approvedAt'>, b: Pick<Entry, 'id' | 'approvedAt'>): number {
   return Date.parse(a.approvedAt) - Date.parse(b.approvedAt) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
@@ -176,10 +180,12 @@ export interface QueueFacts {
 
 export function turnEnded(turn: Turn, facts: QueueFacts): boolean {
   if (turn.released) return true
+  const entry = facts.entries.find((e) => e.id === turn.id)
+  // A turn is held for a job in the queue: without its entry there is nothing it keeps the turn for.
+  if (!entry) return true
   if (!facts.alive(turn)) return true
   // Only a session that may take the job over can replace its entry, so another claim there ends this turn.
-  const entry = facts.entries.find((e) => e.id === turn.id)
-  if (entry && !sameClaim(entry, turn)) return true
+  if (!sameClaim(entry, turn)) return true
   const { stage, worktree } = facts.job(turn.id)
   return stage === 'needs-human' || stage === 'pr-open' || (stage === 'merged' && !worktree)
 }

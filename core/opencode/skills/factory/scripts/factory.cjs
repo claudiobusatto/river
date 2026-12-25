@@ -11932,6 +11932,8 @@ function findSession(pid, lookup) {
 }
 var sameOwner = (a, b) => a.pid === b.pid && a.host === b.host;
 var REUSE_SLACK_MS = 6e4;
+var MAX_PID = 2147483647;
+var isPid = (v) => typeof v === "number" && Number.isSafeInteger(v) && v >= 1 && v <= MAX_PID;
 function isAlive(owner, host, state) {
   if (owner.host !== host) return true;
   const s = state(owner.pid);
@@ -11943,7 +11945,7 @@ function parseEntry(raw, isJobId) {
   if (!isObject2(raw)) return void 0;
   const { id, approvedAt, pid, host, written } = raw;
   if (typeof id !== "string" || !isJobId(id) || !isUtcTime(approvedAt) || !isUtcTime(written)) return void 0;
-  if (typeof pid !== "number" || !Number.isSafeInteger(pid) || pid < 1) return void 0;
+  if (!isPid(pid)) return void 0;
   if (typeof host !== "string" || host === "" || host.length > 300) return void 0;
   return { id, approvedAt, pid, host, written };
 }
@@ -11953,9 +11955,10 @@ function byApproval(a, b) {
 }
 function turnEnded(turn, facts) {
   if (turn.released) return true;
-  if (!facts.alive(turn)) return true;
   const entry2 = facts.entries.find((e) => e.id === turn.id);
-  if (entry2 && !sameClaim(entry2, turn)) return true;
+  if (!entry2) return true;
+  if (!facts.alive(turn)) return true;
+  if (!sameClaim(entry2, turn)) return true;
   const { stage, worktree } = facts.job(turn.id);
   return stage === "needs-human" || stage === "pr-open" || stage === "merged" && !worktree;
 }
@@ -12984,11 +12987,12 @@ function lookupProc(pid) {
   return { pid, ppid: Number(row[1]), comm: row[2], args: ps(pid, "args=") ?? "" };
 }
 function pidExists(pid) {
+  if (!isPid(pid)) return false;
   try {
     process.kill(pid, 0);
     return true;
   } catch (e) {
-    return codeOf(e) !== "ESRCH";
+    return codeOf(e) === "EPERM";
   }
 }
 function procState(pid) {
@@ -13002,7 +13006,8 @@ function procState(pid) {
 var NO_OWNER = "the session process was not found: set FACTORY_SESSION_PID to the pid of the running claude or opencode process, then run it again";
 function sessionOwner(env) {
   const raw = env.FACTORY_SESSION_PID?.trim();
-  if (raw && /^\d{1,10}$/.test(raw) && Number(raw) > 1 && procState(Number(raw)).exists) return { pid: Number(raw), host: (0, import_node_os.hostname)() };
+  const fromEnv = raw && /^\d{1,10}$/.test(raw) ? Number(raw) : void 0;
+  if (fromEnv !== void 0 && fromEnv > 1 && isPid(fromEnv) && procState(fromEnv).exists) return { pid: fromEnv, host: (0, import_node_os.hostname)() };
   const pid = findSession(process.ppid, lookupProc);
   return pid === void 0 ? fail(NO_OWNER) : { pid, host: (0, import_node_os.hostname)() };
 }
@@ -13230,7 +13235,8 @@ function runLeave(p, id, me) {
     return fail(`job ${id} is in the landing queue of another live session (pid ${entry2.pid} on ${entry2.host}): only that session can leave`);
   removeFile(p, entryFile(id));
   const { turn } = facts;
-  if (turn && !turn.released && turn.id === id && (sameOwner(turn, me) || !facts.alive(turn))) claimTurn(p, turn.n + 1, void 0);
+  if (turn && !turn.released && turn.id === id && (sameOwner(turn, me) || !facts.alive(turn) || !entry2 || !sameClaim(entry2, turn)))
+    claimTurn(p, turn.n + 1, void 0);
   return { left: true };
 }
 var GIT_CONFIG = ["core.hooksPath=/dev/null", "core.fsmonitor=false", "core.pager=cat", "color.ui=false", "diff.noprefix=false"].flatMap((c) => ["-c", c]);
@@ -13267,7 +13273,7 @@ var Git = class {
     const found = /(\d+)\.(\d+)/.exec(this.text(["version"]));
     const [major, minor] = [Number(found?.[1] ?? 0), Number(found?.[2] ?? 0)];
     if (major < GIT_NEEDED[0] || major === GIT_NEEDED[0] && minor < GIT_NEEDED[1])
-      fail(`git ${found ? found[0] : "of an unknown version"} is too old: ${GIT_NEEDED_TEXT}. Next: update git, then run it again`);
+      fail(`git ${found ? found[0] : "of an unknown version"} is too old: ${GIT_NEEDED_TEXT}`);
   }
   commit(rev) {
     const r = this.run(["rev-parse", "--verify", "--quiet", "--end-of-options", `${rev}^{commit}`], [0, 1, 128]);
@@ -14852,7 +14858,7 @@ function printLanding() {
   const result = runLanding(args);
   if (result.ok) process.stdout.write(result.stdout);
   else {
-    console.error(`landing: ${result.error ?? "failed"}`);
+    console.error(result.error ?? "failed");
     process.exitCode = 1;
   }
 }

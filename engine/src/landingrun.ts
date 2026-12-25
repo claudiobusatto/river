@@ -26,12 +26,14 @@ import {
   isAlive,
   isBranchName,
   isGuardedTestFile,
+  isPid,
   landingBase,
   landingDir,
   parseApproval,
   parseEntry,
   parseResolution,
   resolutionShape,
+  sameClaim,
   sameOwner,
   scenarioFindings,
   testFindings,
@@ -95,12 +97,13 @@ export function lookupProc(pid: number): Proc | undefined {
 }
 
 function pidExists(pid: number): boolean {
+  if (!isPid(pid)) return false
   try {
     process.kill(pid, 0)
     return true
   } catch (e) {
-    // Any other error (such as EPERM) means that the process is there.
-    return codeOf(e) !== 'ESRCH'
+    // A process owned by another user answers EPERM; no process at all answers ESRCH.
+    return codeOf(e) === 'EPERM'
   }
 }
 
@@ -119,7 +122,8 @@ const NO_OWNER =
 
 function sessionOwner(env: Record<string, string | undefined>): Owner {
   const raw = env.FACTORY_SESSION_PID?.trim()
-  if (raw && /^\d{1,10}$/.test(raw) && Number(raw) > 1 && procState(Number(raw)).exists) return { pid: Number(raw), host: hostname() }
+  const fromEnv = raw && /^\d{1,10}$/.test(raw) ? Number(raw) : undefined
+  if (fromEnv !== undefined && fromEnv > 1 && isPid(fromEnv) && procState(fromEnv).exists) return { pid: fromEnv, host: hostname() }
   const pid = findSession(process.ppid, lookupProc)
   return pid === undefined ? fail(NO_OWNER) : { pid, host: hostname() }
 }
@@ -404,7 +408,10 @@ function runLeave(p: Place, id: string, me: Owner): object {
   // The entry goes first: without it, a turn that is still there only blocks until the job's stage changes.
   removeFile(p, entryFile(id))
   const { turn } = facts
-  if (turn && !turn.released && turn.id === id && (sameOwner(turn, me) || !facts.alive(turn))) claimTurn(p, turn.n + 1, undefined)
+  // Also release a turn that a resume takeover already ended (the entry no longer matches it), and one whose entry
+  // is already gone, so a crash between removing the entry and releasing the marker cannot revive it.
+  if (turn && !turn.released && turn.id === id && (sameOwner(turn, me) || !facts.alive(turn) || !entry || !sameClaim(entry, turn)))
+    claimTurn(p, turn.n + 1, undefined)
   return { left: true }
 }
 
@@ -449,7 +456,7 @@ class Git {
     const found = /(\d+)\.(\d+)/.exec(this.text(['version']))
     const [major, minor] = [Number(found?.[1] ?? 0), Number(found?.[2] ?? 0)]
     if (major < GIT_NEEDED[0] || (major === GIT_NEEDED[0] && minor < GIT_NEEDED[1]))
-      fail(`git ${found ? found[0] : 'of an unknown version'} is too old: ${GIT_NEEDED_TEXT}. Next: update git, then run it again`)
+      fail(`git ${found ? found[0] : 'of an unknown version'} is too old: ${GIT_NEEDED_TEXT}`)
   }
 
   commit(rev: string): string | undefined {

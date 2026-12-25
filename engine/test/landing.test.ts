@@ -15,8 +15,10 @@ import {
   isSessionProcess,
   landingBase,
   parseApproval,
+  parseEntry,
   parseResolution,
   resolutionShape,
+  scenarioFindings,
   testFindings,
   turnEnded,
   viewQueue,
@@ -30,6 +32,9 @@ import { defaultPaths } from '../src/layout'
 const CLI = join(import.meta.dir, '../../core/claude/skills/factory/scripts/factory.cjs')
 const LONG = 120_000
 const HOST = hostname()
+// Built at runtime so this test file itself never contains a literal skip call the test guard would flag.
+const SKIP = ['test', 'skip'].join('.') + '('
+const skipped = (name: string, callback = true): string => `${SKIP}'${name}'${callback ? ', () => {}' : ''})`
 
 // ---- processes and folders, all gone at the end ----
 
@@ -300,6 +305,41 @@ describe('AC-2: who is alive', () => {
     expect(procState(pid)).toEqual({ exists: false })
   })
 
+  test('a pid above the system range is not a process and not a valid owner or entry', () => {
+    expect(procState(3_000_000_000)).toEqual({ exists: false })
+    expect(procState(9_999_999_999)).toEqual({ exists: false })
+    const raw = { id: '001-a', approvedAt: T1, pid: 3_000_000_000, host: HOST, written: T1 }
+    expect(parseEntry(raw, () => true)).toBeUndefined()
+    expect(parseEntry({ ...raw, pid: 2_147_483_648 }, () => true)).toBeUndefined()
+    expect(parseEntry({ ...raw, pid: 2_147_483_647 }, () => true)).toBeDefined()
+  })
+
+  test('an out-of-range FACTORY_SESSION_PID never becomes a live owner that blocks the queue', () => {
+    const repo = new Repo({ a: 'a\n' })
+    const pid = newSession()
+    repo.job('001-a', { x: '1\n' }, T1)
+    repo.job('002-b', { y: '1\n' }, T2)
+    const withRaw = (raw: string, args: string[]) =>
+      spawnSync(process.execPath, [CLI, ...args], {
+        cwd: repo.root,
+        env: { ...env(), FACTORY_SESSION_PID: raw },
+        encoding: 'utf8',
+      })
+    const bogus = withRaw('3000000000', ['landing', 'join', '001-a', repo.root])
+    if (bogus.status === 0) {
+      const entry = JSON.parse(repo.file('factory/.landing/001-a.json'))
+      expect(entry.pid).not.toBe(3_000_000_000)
+      expect(entry.pid).toBeLessThanOrEqual(2_147_483_647)
+      expect(withRaw(String(entry.pid), ['landing', 'leave', '001-a', repo.root]).status).toBe(0)
+    } else {
+      expect(bogus.status).toBe(1)
+      expect(bogus.stderr).toContain('FACTORY_SESSION_PID')
+      expect(existsSync(join(repo.root, 'factory/.landing/001-a.json'))).toBe(false)
+    }
+    repo.landing(pid, 'join', '002-b')
+    expect(repo.landing(pid, 'take', '002-b')).toEqual({ turn: true })
+  }, LONG)
+
   test('a turn passes on from a dead session or a reused pid, never from an old live one', async () => {
     const repo = new Repo({ a: 'a\n' })
     const [one, two] = [newSession(), newSession()]
@@ -398,6 +438,8 @@ describe('AC-3: when a turn ends', () => {
     expect(ended('approve')).toBe(false)
     expect(ended('approve', false)).toBe(false)
     expect(ended(undefined, false)).toBe(false)
+    // A turn is held for a job in the queue: without its entry there is nothing it holds.
+    expect(turnEnded({ n: 1, released: false, ...a }, queue([entry('002-b', T2)], {}))).toBe(true)
   })
 
   test('on disk, and only the holder can remove it', () => {
@@ -448,6 +490,30 @@ describe('AC-3: when a turn ends', () => {
       expect(repo.landing(one, 'take', `003-${stage}`).turn).toBe(true)
       repo.landing(one, 'leave', `003-${stage}`)
     }
+  }, LONG)
+
+  test('a resume takeover, then leave, ends the old turn; a turn with no entry is ended too', () => {
+    const repo = new Repo({ a: 'a\n' })
+    const [one, two] = [newSession(), newSession()]
+    repo.job('001-a', { x: '1\n' }, T1)
+    repo.job('002-b', { y: '1\n' }, T2)
+    repo.job('003-c', { z: '1\n' }, T3)
+    repo.landing(one, 'join', '001-a')
+    repo.landing(one, 'take', '001-a')
+    const dir = join(repo.root, 'factory/.landing')
+    for (const name of ['.turn-1', '001-a.json'])
+      writeFileSync(join(dir, name), JSON.stringify({ ...JSON.parse(readFileSync(join(dir, name), 'utf8')), host: 'elsewhere' }))
+    repo.landing(two, 'join', '001-a', '--resume')
+    // Leaving without taking removes the entry and must also release the turn the takeover ended.
+    expect(repo.landing(two, 'leave', '001-a')).toEqual({ left: true })
+    expect(JSON.parse(repo.file('factory/.landing/.turn-2')).released).toBe(true)
+    repo.landing(two, 'join', '002-b')
+    expect(repo.landing(two, 'take', '002-b')).toEqual({ turn: true })
+
+    // A crash between removing the entry and releasing the marker leaves the old turn behind.
+    rmSync(join(dir, '002-b.json'))
+    repo.landing(two, 'join', '003-c')
+    expect(repo.landing(two, 'take', '003-c')).toEqual({ turn: true })
   }, LONG)
 
   test('join needs stage approve and a valid approval; ids, options and links are checked', () => {
@@ -533,6 +599,20 @@ describe('the records and small rules', () => {
     expect(guardedPathsOf(touched, new Set(['db/1.sql']), ['db/**'], paths)).toEqual(['.github/workflows/ci.yml', 'factory/constitution.md', 'db/2.sql'])
   })
 
+  test('scenario findings: inside the scenario folder, minus what a side changed', () => {
+    const changed = {
+      fromFork: new Set(['factory/scenarios/approved.md']),
+      baseFork: new Set(['factory/scenarios/base.md']),
+      toBase: ['factory/scenarios/a.md', 'factory/scenarios/approved.md', 'other/a.md', 'factory/scenarios/nested/b.md'],
+      toFrom: ['factory/scenarios/a.md', 'factory/scenarios/base.md', 'factory/scenarios', 'factory/scenarios2/x.md'],
+    }
+    expect(scenarioFindings('factory/scenarios', changed)).toEqual([
+      'factory/scenarios',
+      'factory/scenarios/a.md',
+      'factory/scenarios/nested/b.md',
+    ])
+  })
+
   test('test findings: what is lost from either side, less what a side did itself', () => {
     const f = (...names: string[]) => names.map((n) => `test('${n}', () => {})`).join('\n')
     const find = (fork: string | undefined, from: string | undefined, base: string | undefined, head: string | undefined) =>
@@ -545,8 +625,8 @@ describe('the records and small rules', () => {
     expect(find(f('a', 'b'), f('a', 'b', 'c'), f('a'), f('a', 'c'))).toEqual([])
     // Both sides added the same one.
     expect(find(f('a'), f('a', 'b'), f('a', 'b'), f('a', 'b'))).toEqual([])
-    expect(find(f('a'), f('a', 'b'), f('a'), `${f('a')}\ntest.skip('b', () => {})`)).toHaveLength(1)
-    expect(find(f('a'), `${f('a')}\ntest.skip('b')`, f('a', 'c'), `${f('a', 'c')}\ntest.skip('b')`)).toEqual([])
+    expect(find(f('a'), f('a', 'b'), f('a'), `${f('a')}\n${skipped('b')}`)).toHaveLength(1)
+    expect(find(f('a'), `${f('a')}\n${skipped('b', false)}`, f('a', 'c'), `${f('a', 'c')}\n${skipped('b', false)}`)).toEqual([])
     expect(find(f('a'), f('a', 'b'), f('a', 'c'), undefined)).toEqual(['a.test.ts: test file deleted'])
     expect(find(undefined, f('a'), undefined, undefined)).toEqual(['a.test.ts: test file deleted'])
     expect(find(f('a'), undefined, f('a', 'c'), undefined)).toEqual([])
@@ -716,9 +796,9 @@ describe('AC-7: the guards on a resolution', () => {
       expect(c.inspect()).toMatchObject({ testsChanges: count > 0 })
       expect(c.inspect().tests).toHaveLength(count)
       if (count > 0) continue
-      c.repo.write(c.tree, { 'a.test.ts': t('a', 'job', 'main').replace('test(', 'test.skip(') })
+      c.repo.write(c.tree, { 'a.test.ts': t('a', 'job', 'main').replace('test(', SKIP) })
       c.repo.commit(c.tree, 'fix')
-      expect(c.inspect().tests).toEqual(["a.test.ts: test.skip('a', () => {})"])
+      expect(c.inspect().tests).toEqual([`a.test.ts: ${skipped('a')}`])
     }
   }, LONG)
 
@@ -732,6 +812,32 @@ describe('AC-7: the guards on a resolution', () => {
     c.merge()
     c.resolve({ 'db/a.sql': 'job+main\n', 'both.test.ts': t('j', 'm') })
     expect(c.inspect()).toEqual(DONE)
+  }, LONG)
+
+  test('a scenario file changed only by the resolution is reported, not one a side changed', () => {
+    const sc = 'factory/scenarios/checkout.md'
+    const only = (setup: Parameters<typeof conflicted>[0], resolved: Record<string, string | null>) => {
+      const c = conflicted(setup)
+      c.merge()
+      c.resolve(resolved)
+      return c.inspect()
+    }
+    expect(only({ start: { [sc]: 'one\n' } }, { [sc]: 'two\n' })).toMatchObject({
+      testsChanges: true,
+      tests: [`scenarios: ${sc} changed`],
+    })
+    expect(only({}, { 'factory/scenarios/new.md': 'new\n' })).toMatchObject({
+      testsChanges: true,
+      tests: ['scenarios: factory/scenarios/new.md changed'],
+    })
+    expect(only({ start: { [sc]: 'one\n' } }, { [sc]: null })).toMatchObject({
+      testsChanges: true,
+      tests: [`scenarios: ${sc} changed`],
+    })
+    // The approved diff changed it: not the resolution's doing.
+    expect(only({ start: { [sc]: 'one\n' }, job: { [sc]: 'approved\n' } }, {})).toMatchObject({ testsChanges: false, tests: [] })
+    // The base branch changed it cleanly: also not the resolution's doing.
+    expect(only({ start: { [sc]: 'one\n' }, main: { [sc]: 'main\n' } }, {})).toMatchObject({ testsChanges: false, tests: [] })
   }, LONG)
 
   test('a guarded path that only the resolution touched, with unusual names', () => {
@@ -775,7 +881,21 @@ describe('AC-7: the guards on a resolution', () => {
       return r.stderr
     }
     expect(run('echo git version 2.37.9')).toContain('needs git 2.38 or newer')
+    expect(run('echo git version 2.37.9')).not.toContain('Next:')
+    expect(run('echo git version 2.37.9')).not.toStartWith('landing: ')
     expect(run('exit 129')).toContain('needs git 2.38 or newer')
+  }, LONG)
+
+  test('a failed landing command prints a bare line, so the stop note has one prefix and one Next', () => {
+    const repo = new Repo({ a: 'a\n' })
+    const pid = newSession()
+    repo.job('001-a', { x: '1\n' }, T1)
+    const err = repo.refused(pid, 'take', '001-a')
+    expect(err).not.toStartWith('landing: ')
+    expect(err).not.toContain('Next:')
+    const note = `landing take: ${err.split('\n')[0]}. Next: fix it, then /factory approve 001-a`
+    expect(note.match(/landing take: /g)).toHaveLength(1)
+    expect(note.match(/Next:/g)).toHaveLength(1)
   }, LONG)
 })
 

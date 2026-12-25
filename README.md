@@ -131,7 +131,7 @@ what the resolution changed, and the job lands on its original approval; a job c
 person has seen. A resolution stops at `needs-human` and gives up its turn when it is unfinished, the checks fail,
 the reviewer rejects it, tests were removed or skipped, or it touches a protected or `alwaysEscalate` path the
 approved diff did not touch. A live session keeps its turn however long it takes; to free a stuck turn, continue
-that session or close it (the waiting job names the holder and its pid), or run `/factory resume <id>`. The queue
+that session or close it (the waiting job names the holder and its pid), or run `/factory resume <holder id>`. The queue
 needs git 2.35 or newer and git 2.38 for `git merge-tree --write-tree`.
 
 ## Intakes
