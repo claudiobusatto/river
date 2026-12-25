@@ -1,0 +1,74 @@
+{
+  "id": "001-checks-gate-base-infra",
+  "title": "Tell a broken base branch and an environment failure apart from a builder failure in the checks gate",
+  "feature": "Tell a broken base branch and an environment failure apart from a builder failure in the checks gate\n  - Today every failing check goes to the builder for up to 2 fix attempts, even when the base branch was already broken.\n  - When a check fails, rerun it on the job's merge base in a throwaway worktree, prepared by the checks that come before it. Cache the result by base commit and command.\n  - Acceptance: a check that also fails on the base stops the job at needs-human with reason `base-broken` and a note naming the command. The builder is not resumed and `checkFixes` does not change.\n  - Acceptance: a missing tool, a full disk or a network failure is retried once, then stops the job with reason `infra`, also without a fix attempt.\n  - Acceptance: a check that passes on the base and fails on the branch goes to the builder as today.\n  - Acceptance: the engine's `next` decides these transitions from facts, with engine tests for each one. Job commands follow container isolation when it is on.\n  - Change `core/` and `engine/`, never the generated `.claude/` and `.opencode/` copies.",
+  "branch": "factory/001-checks-gate-base-infra",
+  "stage": "merged",
+  "round": 2,
+  "reviews": {
+    "security": "PASS",
+    "ux": "PASS",
+    "ui": "PASS",
+    "code": "PASS"
+  },
+  "reworksLeft": 1,
+  "checkFixes": 1,
+  "decision": "ESCALATE",
+  "note": "Stored risk is high, so this job escalates at every autonomy level even though reviews and checks pass.",
+  "started": "2026-12-24T23:21:54Z",
+  "updated": "2026-12-25T09:15:52Z",
+  "builder": "builder-001-checks-gate-base-infra",
+  "estimateMin": 480,
+  "checks": [
+    {
+      "command": "npm ci",
+      "exitCode": 0
+    },
+    {
+      "command": "npm test",
+      "exitCode": 0
+    },
+    {
+      "command": "npm run typecheck",
+      "exitCode": 0
+    },
+    {
+      "command": "npm run build",
+      "exitCode": 0
+    }
+  ],
+  "verify": "PASS",
+  "history": [
+    {
+      "round": 1,
+      "reviews": {
+        "security": "pending",
+        "ux": "pending",
+        "ui": "pending",
+        "code": "pending"
+      },
+      "verify": "FAIL"
+    }
+  ],
+  "risk": {
+    "level": "high",
+    "reasons": [
+      "1038 lines changed",
+      "1 rework round",
+      "1 check fix attempt",
+      "1 verifier failure",
+      "5 test files changed"
+    ]
+  },
+  "builtAt": "2026-12-24T23:53:00Z",
+  "retro": {
+    "stages": [
+      "needs-human",
+      "merged"
+    ],
+    "category": "check-gap",
+    "at": "2026-12-25T09:15:52Z"
+  },
+  "approvedBy": "human",
+  "mergedAt": "2026-12-25T09:14:57Z"
+}

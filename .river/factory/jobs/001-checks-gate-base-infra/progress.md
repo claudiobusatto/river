@@ -1,0 +1,4 @@
+- [x] Read round-1 verify gap and worktree state (2 min)
+- [x] Remove root package.json/package-lock from the branch diff; keep the default-CHECKS shim local to the worktree (5 min)
+- [x] Rerun all checks in the worktree (5 min)
+- [x] Commit the rework and update build.md with Round 1 response and refreshed acceptance evidence (5 min)

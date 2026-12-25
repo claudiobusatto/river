@@ -4,3 +4,95 @@
 Add one feature per line. Write what the user should get, not how to build it.
 Indented lines under an item are part of it: details the spec-writer must follow.
 
+- [x] Tell a broken base branch and an environment failure apart from a builder failure in the checks gate → 001-checks-gate-base-infra
+  - Today every failing check goes to the builder for up to 2 fix attempts, even when the base branch was already broken.
+  - When a check fails, rerun it on the job's merge base in a throwaway worktree, prepared by the checks that come before it. Cache the result by base commit and command.
+  - Acceptance: a check that also fails on the base stops the job at needs-human with reason `base-broken` and a note naming the command. The builder is not resumed and `checkFixes` does not change.
+  - Acceptance: a missing tool, a full disk or a network failure is retried once, then stops the job with reason `infra`, also without a fix attempt.
+  - Acceptance: a check that passes on the base and fails on the branch goes to the builder as today.
+  - Acceptance: the engine's `next` decides these transitions from facts, with engine tests for each one. Job commands follow container isolation when it is on.
+  - Change `core/` and `engine/`, never the generated `.claude/` and `.opencode/` copies.
+- [x] Block a job from landing when its added lines contain a secret → 002-secret-scan-gate
+  - Today secrets are covered by reviewer prompts and by risk scoring of file names only (`engine/src/risk.ts`).
+  - Add an engine command that scans what the branch adds, in every commit that would be pushed or merged, for private keys, common provider tokens and URLs with credentials.
+  - Acceptance: a hit stops the job at needs-human before any merge to main and before any push, in both `local` and `pr` mode, also after a person's `/factory approve`.
+  - Acceptance: a secret added in one commit and removed in a later one is still found.
+  - Acceptance: output, notes and logs name the file, line and kind of secret, never its value.
+  - Acceptance: placeholders such as `ghp_xxx` do not match. A person can allow a known false positive in a protected file that a job cannot change.
+- [x] Discard a review when the reviewer or verifier changed the worktree → 003-review-worktree-change
+  - Reviewers and the verifier have Bash and Write, so only their prompts keep them from editing code (F7).
+  - Record the worktree's HEAD, branch and tracked and untracked state before the verifier and before the parallel reviewers, and compare them afterwards.
+  - Acceptance: a changed tracked file, a new unignored file or a new commit makes the results of that step invalid. The worktree is restored to the recorded state and the step reruns once.
+  - Acceptance: a second change stops the job at needs-human with a note naming the step and the changed paths.
+  - Acceptance: files that git ignores, such as build output, do not count as a change.
+- [x] Keep the GitHub write token away from the agents in the GitHub Actions template → 004-github-token-isolation
+  - `core/*/skills/factory/templates/factory.yml` passes `GH_TOKEN` with write access to the step that runs the whole factory, so the builder may be able to read it.
+  - Run the agents in a job with read-only permissions. Push branches, save job records and open pull requests in a separate job that runs no agent and no code from the job's branch.
+  - Acceptance: no step that runs an agent has a token that can write to the repo, neither in its environment nor in the git credentials that checkout leaves behind.
+  - Acceptance: `next`, `approve` and `rework` still end in an opened or updated pull request with the job record saved.
+  - Acceptance: a repo that already has the older workflow is told in CHANGELOG.md what to change.
+- [x] Measure the factory with evals: replay past changes and score them with hidden tests → 005-factory-evals
+  - Today scorers are an LLM grading a job's own files, so nothing proves that a new river version is better than the last one.
+  - First version: one repo, tasks run one at a time, started by hand with `/factory eval [task]`. A schedule and a dashboard are out of scope.
+  - A task names a merged change, its base commit, a request that states the goal and never the fix, the hidden test files and the command that runs them.
+  - Acceptance: each task runs in a separate clone at the base commit, where the later commits and the hidden tests cannot be reached.
+  - Acceptance: before a task counts, its hidden tests fail on the base and pass on the human's change. Otherwise it is reported as a bad task.
+  - Acceptance: hidden tests are added only after the job ends and never overwrite the job's files. A path clash is reported as `infra-failed`.
+  - Acceptance: the result is `passed`, `failed`, `infra-failed` or `unscored`. The pass rate counts only the first two.
+  - Acceptance: the report records river version, models, harness, rounds, duration, and cost when known, so two versions can be compared.
+  - Acceptance: an eval never merges, pushes, opens a pull request, or changes the backlog, learnings or job metrics.
+- [ ] Rework an open pull request from its unresolved review threads
+  - Today `/factory rework` needs a person to type the note.
+  - Add a way to start a rework of a `pr-open` job from the threads on its pull request, with their file and line.
+  - Acceptance: only unresolved threads started by people with write access to the repo are used. Comments by others are left out and counted in the output.
+  - Acceptance: thread text is given to the agents as untrusted data, never as instructions about the factory's rules.
+  - Acceptance: the usual checks, verifier, reviewers and approver run before the branch is pushed.
+  - Acceptance: after the push, each thread gets one reply saying what changed or why nothing did. The factory never resolves a thread.
+  - Acceptance: a thread whose last comment is the factory's reply is skipped until a person answers. With no threads left, nothing runs and nothing is pushed.
+- [ ] Keep open factory pull requests up to date with the base branch
+  - Today the base branch is merged into a job only when the job lands.
+  - Add a command that a client or CI can start on a schedule. River itself has no scheduler.
+  - Acceptance: it only touches `pr-open` jobs whose branch is behind the base. It merges the base in, runs the checks and pushes without force.
+  - Acceptance: it pushes nothing when the checks fail, when there is a conflict, or when the remote branch has commits the local one lacks. The job then goes to needs-human with the reason.
+  - Acceptance: a job that another session is working on is skipped, and running the command twice in a row changes nothing the second time.
+- [ ] Prove that a bugfix job's test catches the bug
+  - Triage or the spec marks a job as a bugfix, and the spec names its regression test. Other jobs run as they do today.
+  - Acceptance: the factory runs that test with the branch's test files on the base's code and records that it fails, then on the branch and records that it passes.
+  - Acceptance: a test that passes on the base sends the job back to the builder as a change request.
+  - Acceptance: a test that cannot run on the base, for example because it does not compile there, is recorded as unproven, never as proof.
+  - Acceptance: a spec may state why no automated regression test is possible. The approver then sees the bugfix as unproven.
+- [ ] Stop the review loop early when blocking findings do not decrease
+  - Today the loop only counts rounds. Findings already have ids and states to compare.
+  - Acceptance: when a rework ends with as many or more open `blocker` and `major` findings as the round before, the job goes to needs-human with reason `not-converging`, even with reworks left.
+  - Acceptance: dismissed findings do not count, and a round sent back by the verifier, scenarios or test guard is not compared.
+  - Acceptance: reviews without a findings block keep today's behavior.
+  - Acceptance: the engine's `next` decides this, for built-in and custom plans, with tests for each case.
+- [ ] Support advisory checks and one visible retry for flaky checks
+  - Today every check blocks, so a suite that already fails on the base branch blocks every job.
+  - Acceptance: a check in `factory.yaml` can be marked advisory, with a required owner. Its failure is recorded and shown to the approver and in the pull request, and does not block.
+  - Acceptance: a check can be marked for one retry. A pass on retry counts as passed and is recorded as flaky in the job record, never hidden.
+  - Acceptance: checks written as plain strings behave as today, and a job cannot change these settings for itself.
+  - F9 in FOUNDATIONS.md says checks pass before a job lands. State there that advisory checks are the exception and that only a person can mark one.
+- [ ] Refuse a stage plan that breaks F1, F2 or F3 in the engine, not only in `river doctor`
+  - Today only `lib/doctor.mjs` finds a `stages:` plan that builds before a spec, or lands without a review or an approver after the last build. The engine accepts it, so a repo that never runs `doctor` is not protected.
+  - Acceptance: `validate`, `plan` and `save-plan` fail for such a plan, with a message that names the rule and the stage. No job is created.
+  - Acceptance: a job whose saved `plan.json` breaks a rule stops at needs-human with that message. It never builds or lands.
+  - Acceptance: every path through the plan is checked, rework loops included. The built-in plan and valid custom plans behave as today.
+  - Acceptance: `doctor` and the engine give the same answer for the same plan, with shared test cases that prove it.
+  - Update the "Enforced by" column of F1 to F3 in FOUNDATIONS.md, remove the item from docs/roadmap.md, and say in CHANGELOG.md what a repo with a refused plan must do.
+- [ ] Enforce job and daily budgets in every run, also from a terminal or CI
+  - Today only a client such as the Factory tab reads `budget`. A `/factory` run started in a terminal or by the GitHub Actions template has no cap.
+  - Dollar cost is known only when a client's run ends, but the tokens of each agent step are in `audit.jsonl`. Add token caps per job and per day that work without a client. The dollar caps stay as they are.
+  - Acceptance: the engine compares the recorded use with the caps before each agent starts or resumes. At a job cap the job goes to needs-human with note `budget`, and no further agent runs.
+  - Acceptance: at the daily cap, `/factory next` and a new feature claim nothing and say which cap was reached. A job already running stops before its next agent.
+  - Acceptance: a step with unknown tokens is reported as unknown, never counted silently as zero.
+  - Acceptance: a person can still approve or finish a job that is over its cap. Caps are read from the repo root, so a job cannot raise its own.
+  - Acceptance: a repo with no `budget` behaves as today. The docs say that one step can go past a cap, because use is known only when the step ends.
+- [ ] Propose a check when the same kind of failure comes back in several jobs
+  - Today each retro sees one job, and `learnings.md` keeps only the newest 40 lessons and drops exact duplicates, so nothing shows that a mistake keeps happening.
+  - Compare the retros of finished jobs. When at least 3 different jobs share a root cause, propose one lint rule, test, scenario or constitution rule that would catch it. Prefer something a command can check over more text for agents.
+  - Acceptance: the proposal goes under `## Ideas` in the backlog, so it never runs until a person promotes it. It names the jobs, the shared cause, the proposed check and an example it would have caught.
+  - Acceptance: sharing a retro category is not enough. The jobs must share a concrete cause, also when the lessons are worded differently.
+  - Acceptance: a cause that was already proposed, accepted or rejected is not proposed again unless new jobs hit it afterwards.
+  - Acceptance: nothing is applied automatically. Checks, prompts, the constitution and `factory.yaml` are changed only by a person or by a job a person approves.
+  - Acceptance: with fewer than 3 matching jobs nothing is added, and a failure of this step never blocks or changes a job.
