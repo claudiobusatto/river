@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.1
+
+Run `river update` in each repo.
+
+- Intakes accept an OpenCode `provider/model` id as well as a Claude model in `intake.md`. A Claude model runs the
+  intake on Claude Code; an OpenCode model runs it on OpenCode with `--model`.
+
 ## 0.4.0
 
 Run `river update` in each repo.

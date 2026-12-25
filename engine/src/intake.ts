@@ -6,7 +6,7 @@ import { isMap, parseDocument } from 'yaml'
 import { appendIdea, appendItem, parseBacklog } from './backlog'
 import { splitFrontmatter } from './factoryfile'
 import { absPath, intakesDir, type FactoryPaths } from './layout'
-import { MODEL_PROBLEM, isValidModel } from './settings'
+import { OPENCODE_DEEPSEEK_MODEL, isOpencodeModel, isValidModel } from './settings'
 
 export const INTAKE_FILE = 'intake.md'
 export const INTAKE_KEYS = ['schedule', 'to', 'model', 'maxItems', 'enabled'] as const
@@ -14,6 +14,16 @@ export const INTAKE_TARGETS = ['ideas', 'ready'] as const
 export type IntakeTarget = (typeof INTAKE_TARGETS)[number]
 export const DEFAULT_INTAKE_ITEMS = 5
 export const MAX_INTAKE_ITEMS = 20
+
+// An intake may name a Claude model (Claude Code's Agent tool) or an OpenCode provider/model id (`--model`). Each form
+// picks the harness that can run it.
+export function isIntakeModel(v: unknown): v is string {
+  if (typeof v !== 'string') return false
+  const s = v.trim()
+  return isValidModel(s) || isOpencodeModel(s)
+}
+
+export const INTAKE_MODEL_PROBLEM = `must be opus, sonnet, haiku, fable, a full model id such as claude-… or an OpenCode provider/model id such as ${OPENCODE_DEEPSEEK_MODEL}`
 
 export interface Intake {
   name: string
@@ -143,7 +153,7 @@ export function checkIntake(name: string, data: Record<string, unknown>, prompt:
   if (!parseSchedule(data.schedule)) problems.push(`schedule ${SCHEDULE_PROBLEM}`)
   const to = data.to ?? 'ideas'
   if (!(INTAKE_TARGETS as readonly unknown[]).includes(to)) problems.push('to must be ideas or ready')
-  if (data.model !== undefined && !isValidModel(data.model)) problems.push(`model ${MODEL_PROBLEM}`)
+  if (data.model !== undefined && !isIntakeModel(data.model)) problems.push(`model ${INTAKE_MODEL_PROBLEM}`)
   const maxItems = data.maxItems ?? DEFAULT_INTAKE_ITEMS
   if (!Number.isInteger(maxItems) || (maxItems as number) < 1 || (maxItems as number) > MAX_INTAKE_ITEMS) {
     problems.push(`maxItems must be an integer from 1 to ${MAX_INTAKE_ITEMS}`)

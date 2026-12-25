@@ -130,7 +130,7 @@ An intake looks for work and adds it to the backlog. It is a file in the repo, `
 ---
 schedule: 0 10 * * *   # five-field cron, local time
 to: ideas              # ideas (default): a person picks | ready: joins the queue
-model: opus            # Claude Code only
+model: opus            # Claude model, or provider/model for OpenCode
 maxItems: 5
 ---
 Review the codebase. Find bugs, risky code and worthwhile improvements.

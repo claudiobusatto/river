@@ -56,6 +56,30 @@ describe('intake.md', () => {
     expect(parseIntake('a', 'only a prompt').problems[0]).toContain('schedule')
   })
 
+  test('accepts Claude and OpenCode models, and refuses anything else', () => {
+    for (const model of [
+      'opus',
+      'sonnet',
+      'haiku',
+      'fable',
+      'claude-opus-4-5-20251101',
+      'opencode-go/deepseek-v4.1-flash',
+      'opencode-go/kimi-k3.1-pro',
+      'anthropic/claude-sonnet-4#high',
+    ]) {
+      const result = parseIntake('review', `---\nschedule: 0 10 * * *\nmodel: ${JSON.stringify(model)}\n---\nLook.\n`)
+      expect(result.problems).toEqual([])
+      expect(result.intake?.model).toBe(model)
+    }
+    for (const model of ['gpt-4', 'opencode-go/', '/deepseek', 'open code/model', 'opus/']) {
+      const result = parseIntake('review', `---\nschedule: 0 10 * * *\nmodel: ${JSON.stringify(model)}\n---\nLook.\n`)
+      expect(result.intake).toBeUndefined()
+      expect(result.problems).toEqual([
+        `model must be opus, sonnet, haiku, fable, a full model id such as claude-… or an OpenCode provider/model id such as opencode-go/deepseek-v4.1-flash`,
+      ])
+    }
+  })
+
   test('writes values that read back the same, and keeps comments', () => {
     const values = { schedule: '*/5 * * * 1-5', to: 'ready' as const, maxItems: 3, enabled: false, prompt: 'Look: "here"\n---\n# and there' }
     for (const old of [undefined, FILE, 'just text', '---\nschedule: [\n---\nx']) {
