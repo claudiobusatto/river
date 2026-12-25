@@ -122,6 +122,18 @@ Run `cargo clippy` before you write build.md, and keep `src/domain/` free of fra
 - Stages, their prompts, reviewers, checks and models are set in `.river/factory/factory.yaml`, as before.
   `doctor` checks that the stages keep F1–F3.
 
+## Landing queue
+
+Approved jobs land one at a time, in approval order; the queue lives in `.river/factory/.landing/`. Only the job
+whose turn it is merges the base branch, resolves a conflict and lands, while the others keep building and
+reviewing. When its base merge conflicts, the builder resolves the conflict, CHECKS run and one reviewer reads only
+what the resolution changed, and the job lands on its original approval; a job can land with conflict edits that no
+person has seen. A resolution stops at `needs-human` and gives up its turn when it is unfinished, the checks fail,
+the reviewer rejects it, tests were removed or skipped, or it touches a protected or `alwaysEscalate` path the
+approved diff did not touch. A live session keeps its turn however long it takes; to free a stuck turn, continue
+that session or close it (the waiting job names the holder and its pid), or run `/factory resume <id>`. The queue
+needs git 2.35 or newer and git 2.38 for `git merge-tree --write-tree`.
+
 ## Intakes
 
 An intake looks for work and adds it to the backlog. It is a file in the repo, `.river/factory/intakes/<name>/intake.md`:

@@ -343,10 +343,17 @@ describe('AC-11: metrics root-cause mapping', () => {
     }
   })
 
+  test('a landing resolution that stops counts as a merge conflict', () => {
+    for (const note of ['conflict resolution unfinished: x', 'conflict resolution touched a guarded path: x', 'conflict resolution rejected: x'])
+      expect(escalationCause({ note, decision: null })).toBe('merge conflict')
+  })
+
   test('escalationCategory maps each note and decision and lets a stored valid retro category win', () => {
     const cases: [string, 'ESCALATE' | null, string][] = [
       ['Budget', 'ESCALATE', 'scope-creep'],
       ['Merge conflict in a.ts', null, 'tooling'],
+      ['conflict resolution unfinished: a merge is still in progress. Next: /factory rework 001-a <how to resolve it>', null, 'tooling'],
+      ['Conflict resolution rejected: see resolution-1/review-code.md', 'ESCALATE', 'tooling'],
       ['triage: duplicate', null, 'spec-ambiguity'],
       ['Spec needs answers: 2', null, 'spec-ambiguity'],
       ['checks failed: npm test exited 1 after 2 fix attempts', null, 'check-gap'],

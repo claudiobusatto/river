@@ -7,7 +7,7 @@ prompts, its constitution, its checks). It never changes these. Each rule says w
 |---|------|-------------|
 | F1 | A spec comes before any build. No stage plan may reach a builder before a spec-writer. | `river doctor` (the engine accepts such a plan today: see docs/roadmap.md) |
 | F2 | Every build is reviewed before it lands. No path reaches `land` without a review stage after the last build. | `river doctor` |
-| F3 | An approver decides each landing, and can always escalate to a person. | `river doctor`; the skill |
+| F3 | An approver decides each landing, and can always escalate to a person. An approval survives a conflict resolution that passed the checks and one reviewer, so **a job can land with conflict edits that no person has seen**; code changed after approval, a second conflict on the same approval, a failed or rejected resolution, and a stopped or reworked job still need a new approval. | `river doctor`; the skill |
 | F4 | The engine (`factory.cjs next`) chooses the next stage. The orchestrator, an agent or text in a job never does. | the skill and engine |
 | F5 | A job's plan is frozen when the job starts (`plan.json`). Editing settings never changes a running job. | the engine |
 | F6 | Settings are read from the repo root, never from a job's worktree, so a job cannot choose its own rules. | the skill |

@@ -756,15 +756,17 @@ function routeLanding(plan: StagePlan, f: Facts, stage: LandStage, checkFixes: n
   if (changed) return human('approval-outdated')
   if (approval === 'approver' && autonomy === 1) return human('autonomy-guard')
 
+  // `land:merge` needs no fact about a resolution, but one that says no still stops the job.
+  const needed = (key: string): boolean => stage !== 'land:merge' || hasOwn(f, key)
+  if ((stage === 'land:resolve' || hasOwn(f, 'resolution')) && resolution() === 'unfinished') return human('resolution-unfinished')
+  if (needed('testsChanges') && flag(f, 'testsChanges')) return human('tests-removed')
+  if (needed('guardedPaths') && flag(f, 'guardedPaths')) return human('resolution-guarded-path')
   if (stage === 'land:merge') {
+    if (hasOwn(f, 'resolutionReview') && verdict() === 'CHANGES') return human('resolution-rejected')
     if (merge() === 'clean') return { next: 'land', reason: 'merge-clean' }
     if (flag(f, 'resolved')) return human('merge-conflict')
     return { next: 'land:resolve', reason: 'resolve-conflict', checkFixes: 0 }
   }
-
-  if ((stage === 'land:resolve' || hasOwn(f, 'resolution')) && resolution() === 'unfinished') return human('resolution-unfinished')
-  if (flag(f, 'testsChanges')) return human('tests-removed')
-  if (flag(f, 'guardedPaths')) return human('resolution-guarded-path')
   if (stage === 'land:resolve') {
     const failedIndex = failedCheckIndex(f)
     if (failedIndex !== null) return outcomeForFailedChecks(stage, f, failedIndex, checkFixes)

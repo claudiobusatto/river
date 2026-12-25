@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.5.0
+
+Run `river update` in each repo. Finish or restart any session that is running the factory: an older skill does not
+know the landing queue, and a session still on the old steps ignores its turn.
+
+- Approved jobs land one at a time, in approval order, kept in `factory/.landing/` (local state, no repo setup
+  needed). Only the job whose turn it is may merge the base branch, resolve a conflict and land; other jobs keep
+  building and reviewing. In `pr` mode the turn ends at the push.
+- When the job whose turn it is conflicts with the base branch, the builder merges the base branch and resolves the
+  conflict without a person. CHECKS run, then one reviewer reads only what the resolution changed with the spec as
+  context. When both pass, the job lands on its original approval, with no new full review round.
+- **A job can land with conflict edits that no person has seen.** This relaxes F3: an approval survives one
+  conflict resolution that passed the checks and one reviewer. Code changed after approval, a second conflict on the
+  same approval, a failed or rejected resolution, and a stopped or reworked job still need a new approval.
+- A resolution that stops gives up the turn and sends the job to `needs-human` with a note that says why and what to
+  do next: when it is unfinished, the checks fail after the usual fix attempts, the reviewer rejects it, tests were
+  removed or skipped, or it touches a protected or `alwaysEscalate` path that the approved diff did not touch.
+- The queue needs git 2.35 or newer (`git show --remerge-diff`) and git 2.38 or newer
+  (`git merge-tree --write-tree`). A git command that fails or is unsupported stops the job; it never counts as a
+  pass.
+
 ## 0.4.0
 
 Run `river update` in each repo.
